@@ -262,6 +262,15 @@ function CreditControlEditor({ value: v, onChange, errors }: ValueEditor<"credit
           checked={v.balance_approver_must_differ ?? false}
           onChange={(b) => set({ balance_approver_must_differ: b })}
         />
+        <TextField
+          label="Cash refunds the head of branch approves, up to (KES)"
+          inputMode="decimal"
+          className="max-w-md"
+          value={v.cash_refund_limit ?? ""}
+          onChange={(s) => set({ cash_refund_limit: s.trim() || null })}
+          error={errors["value.cash_refund_limit"]}
+          hint="For one customer in a day. Leave empty and the director approves every refund."
+        />
       </fieldset>
 
       <fieldset className="flex flex-col gap-4">

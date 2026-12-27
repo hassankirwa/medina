@@ -171,6 +171,8 @@ pub enum PaymentStatus {
     Allocated,
     PartAllocated,
     OnAccount,
+    /// Nothing is left of it and none of it is on an invoice: it went back to the customer.
+    Refunded,
     Reversed,
 }
 
@@ -180,6 +182,7 @@ impl PaymentStatus {
             Self::Allocated => "allocated",
             Self::PartAllocated => "part_allocated",
             Self::OnAccount => "on_account",
+            Self::Refunded => "refunded",
             Self::Reversed => "reversed",
         }
     }
@@ -211,6 +214,8 @@ pub struct CustomerPayment {
     pub allocated: Money,
     /// Not matched: used against the next invoice (0 once reversed).
     pub on_account: Money,
+    /// Given back to the customer by refunds (F6).
+    pub refunded: Money,
     pub status: PaymentStatus,
     pub entry_id: FinanceEntryId,
     pub entry_code: String,

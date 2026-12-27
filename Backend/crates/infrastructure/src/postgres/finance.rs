@@ -107,8 +107,14 @@ pub(crate) fn refused(e: sqlx::Error, what: &'static str) -> AppError {
             // Finance F3: money set aside for an order by a balance hold (4.2.7).
             "customer_balance_holds_within" => AppError::Precondition {
                 code: "BALANCE_HELD",
-                message: "this money is held for an order: release the hold first, with a reason"
+                message: "this money is held for an order or a refund: release the hold, or \
+                          reject the refund, first"
                     .into(),
+            },
+            // Finance F6: a refund's money is available again only when it is returned.
+            "customer_refunds_match" => AppError::Precondition {
+                code: "PAYMENT_HAS_REFUND",
+                message,
             },
             _ if state == FOREIGN_KEY => AppError::NotFound(what),
             _ => db(e),
@@ -632,6 +638,12 @@ async fn refuse_own_reversal(
         return Err(AppError::Precondition {
             code: "USE_VAT_RELIEF_REFUSED",
             message: "this entry is VAT bad-debt relief: record KRA's refusal on the claim".into(),
+        });
+    }
+    if source.as_deref() == Some("customer_refund") {
+        return Err(AppError::Precondition {
+            code: "USE_REFUND_RETURN",
+            message: "this entry is a refund: record on the refund that the money came back".into(),
         });
     }
     Ok(())

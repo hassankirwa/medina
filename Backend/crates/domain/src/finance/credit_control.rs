@@ -142,6 +142,11 @@ pub struct CreditControlInput {
     /// asked (finance revision 4.4). Off: a Balance approver may confirm their own request.
     #[serde(default)]
     pub balance_approver_must_differ: bool,
+    /// Cash refunds up to this ("2000.00"), for one customer in a day, need only the head of
+    /// branch's approval (finance revision section 8). Blank: every refund goes to the
+    /// director.
+    #[serde(default)]
+    pub cash_refund_limit: Option<String>,
 }
 
 fn default_relief_years() -> i64 {
@@ -183,6 +188,7 @@ pub struct CreditControl {
     pub relief_years: i64,
     pub suggested_limit: SuggestedLimitRule,
     pub balance_approver_must_differ: bool,
+    pub cash_refund_limit: Option<Money>,
 }
 
 fn whole(
@@ -254,6 +260,7 @@ impl CreditControl {
             write_off_vat: WriteOffVat::Gross,
             relief_years: default_relief_years(),
             balance_approver_must_differ: false,
+            cash_refund_limit: None,
             suggested_limit: SuggestedLimitInput {
                 months: 12,
                 cover: "1.2".into(),
@@ -361,6 +368,12 @@ impl CreditControl {
                 "cannot be more than the months looked at",
             ));
         }
+        let cash_refund_limit = input
+            .cash_refund_limit
+            .as_deref()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .map(|l| money(&mut errors, at("cash_refund_limit"), l, true));
         if !errors.is_empty() {
             return Err(errors);
         }
@@ -380,6 +393,7 @@ impl CreditControl {
             write_off_vat: input.write_off_vat,
             relief_years,
             balance_approver_must_differ: input.balance_approver_must_differ,
+            cash_refund_limit,
             suggested_limit: SuggestedLimitRule {
                 months,
                 cover: cover.normalize(),
@@ -423,6 +437,7 @@ impl CreditControl {
             write_off_vat: self.write_off_vat,
             relief_years: self.relief_years,
             balance_approver_must_differ: self.balance_approver_must_differ,
+            cash_refund_limit: self.cash_refund_limit.map(|l| l.to_string()),
             suggested_limit: SuggestedLimitInput {
                 months: self.suggested_limit.months,
                 cover: self.suggested_limit.cover.to_string(),

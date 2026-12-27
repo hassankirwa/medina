@@ -12,6 +12,7 @@ pub mod money;
 pub mod payment_accounts;
 pub mod payment_checker;
 pub mod payment_run;
+pub mod refund;
 pub mod settings;
 pub mod take_payment;
 pub mod vat_class;

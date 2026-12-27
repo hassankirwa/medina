@@ -361,6 +361,9 @@ function PaymentDetail({ payment: p }: { payment: Payment }) {
       : []),
     ["Allocated", `KES ${amount(p.allocated)}`],
     ["On account", amount(p.on_account)],
+    ...(cents(p.refunded) > 0n
+      ? ([["Refunded", `KES ${amount(p.refunded)}`]] as Array<[string, string]>)
+      : []),
     ["Branch", `${p.branch_name}${p.at_counter ? " · at the counter" : ""}`],
     ["Recorded by", `${p.recorded_by_name}, ${formatDateTime(p.recorded_at)}`],
     ...(p.paid_by ? ([["Paid by", p.paid_by]] as Array<[string, string]>) : []),
@@ -538,6 +541,7 @@ function ReallocateDialog({ payment: p, onClose }: { payment: Payment; onClose: 
   const open = useCustomerOpen(p.customer_id);
   const reallocate = useReallocatePayment();
   const intent = useIdempotencyKey();
+  // What was refunded has left: `allocated` never counts it.
   const total = plus(p.allocated, p.on_account);
   // What each invoice could take: what it owes now plus what this payment already pays on it.
   const invoices: OpenInvoice[] = useMemo(() => {

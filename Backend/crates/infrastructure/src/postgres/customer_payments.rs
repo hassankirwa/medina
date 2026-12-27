@@ -47,6 +47,10 @@ fn payment_refused(e: sqlx::Error) -> AppError {
 pub(super) const CODE_SQL: &str = "('RCP-' || p.year || '-' || CASE WHEN p.number < 100000
                          THEN lpad(p.number::text, 5, '0') ELSE p.number::text END)";
 
+/// The match `m` is a refund's, not an invoice's.
+pub(super) const REFUND_MATCH_SQL: &str = "EXISTS (SELECT 1 FROM customer_refunds mr
+                                       WHERE mr.debit_line_id = m.debit_line_id)";
+
 /// One payment row with its figures; `status` is worked out here so lists can filter on it.
 fn select() -> String {
     format!(
@@ -68,8 +72,11 @@ fn select() -> String {
                       AS on_account,
                   CASE WHEN p.reversed_at IS NULL THEN COALESCE((
                       SELECT sum(m.amount) FROM finance_matches m
-                      WHERE m.credit_line_id = cl.id AND m.undone_at IS NULL), 0) ELSE 0 END
-                      AS allocated
+                      WHERE m.credit_line_id = cl.id AND m.undone_at IS NULL
+                        AND NOT {REFUND_MATCH_SQL}), 0) ELSE 0 END
+                      AS allocated,
+                  COALESCE((SELECT sum(rf.amount) FROM customer_refunds rf
+                            WHERE rf.payment_id = p.id AND rf.status = 'paid'), 0) AS refunded
            FROM customer_payments p
            JOIN customers c ON c.id = p.customer_id
            JOIN branches b ON b.id = p.branch_id
@@ -83,10 +90,12 @@ fn select() -> String {
          ) x
          CROSS JOIN LATERAL (SELECT CASE
              WHEN x.reversed_at IS NOT NULL THEN 'reversed'
+             WHEN x.on_account = 0 AND x.allocated = 0 AND x.refunded > 0 THEN 'refunded'
              WHEN x.on_account = 0 THEN 'allocated'
              WHEN x.allocated = 0 THEN 'on_account'
              ELSE 'part_allocated' END AS status_text,
-             x.on_account::text AS on_account_text, x.allocated::text AS allocated_text) s"
+             x.on_account::text AS on_account_text, x.refunded::text AS refunded_text,
+             x.allocated::text AS allocated_text) s"
     )
 }
 
@@ -99,6 +108,7 @@ fn status_of(text: &str) -> AppResult<PaymentStatus> {
         "allocated" => PaymentStatus::Allocated,
         "part_allocated" => PaymentStatus::PartAllocated,
         "on_account" => PaymentStatus::OnAccount,
+        "refunded" => PaymentStatus::Refunded,
         "reversed" => PaymentStatus::Reversed,
         other => return Err(AppError::internal(format!("unknown status {other}"))),
     })
@@ -144,6 +154,7 @@ fn payment_row(r: &PgRow) -> AppResult<CustomerPayment> {
         at_counter: r.try_get("at_counter").map_err(db)?,
         allocated: money_of(r, "allocated_text")?,
         on_account: money_of(r, "on_account_text")?,
+        refunded: money_of(r, "refunded_text")?,
         status: status_of(&status)?,
         entry_id: FinanceEntryId::from_uuid(r.try_get("entry_id").map_err(db)?),
         entry_code: document_code("JE", i32::from(entry_year), entry_number),
@@ -193,6 +204,7 @@ async fn matches_of(
          LEFT JOIN opening_invoices oinv
            ON e.source_type = 'opening_invoice' AND oinv.id = e.source_id
          WHERE m.credit_line_id = $1 AND m.undone_at IS NULL AND e.reverses_entry_id IS NULL
+           AND NOT {REFUND_MATCH_SQL}
          ORDER BY e.entry_date, m.matched_at, m.id"
     )))
     .bind(credit_line.as_uuid())
@@ -277,16 +289,18 @@ async fn lock(
     ))
 }
 
+/// Undoes the payment's matches to invoices. What was refunded stays refunded.
 async fn unmatch_all(
     conn: &mut PgConnection,
     meta: &CommandMeta,
     credit_line: FinanceLineId,
     reason: &str,
 ) -> AppResult<usize> {
-    let live: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT id FROM finance_matches WHERE credit_line_id = $1 AND undone_at IS NULL
-         ORDER BY matched_at, id FOR UPDATE",
-    )
+    let live: Vec<Uuid> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT m.id FROM finance_matches m
+         WHERE m.credit_line_id = $1 AND m.undone_at IS NULL AND NOT {REFUND_MATCH_SQL}
+         ORDER BY m.matched_at, m.id FOR UPDATE OF m"
+    )))
     .bind(credit_line.as_uuid())
     .fetch_all(&mut *conn)
     .await
@@ -659,6 +673,16 @@ impl CustomerPaymentStore for PgDirectory {
         if let Claim::Fresh = claim::<CustomerPaymentId>(&mut tx, meta, SCOPE).await? {
             let reverser = user(meta)?;
             let (entry, credit_line) = lock(&mut tx, org, id, expected_version).await?;
+            // Its money went back to the customer, or is about to (finance F6).
+            if let Some(refund) = super::refunds::live_on_line(&mut tx, credit_line).await? {
+                return Err(AppError::Precondition {
+                    code: "PAYMENT_HAS_REFUND",
+                    message: format!(
+                        "{refund} refunds this payment: reject it, or record that the money came \
+                         back, before reversing the payment"
+                    ),
+                });
+            }
             // Money held for orders (finance F3, 4.2.8): finance confirms ending the holds.
             let holds = super::balance_holds::live_on_line(&mut tx, credit_line).await?;
             if !holds.is_empty() && !release_holds {

@@ -170,6 +170,7 @@ function dto(r: Rec, withMatches: boolean): Payment {
     at_counter: r.at_counter,
     allocated: text(allocated),
     on_account: text(onAccount),
+    refunded: "0.00",
     status,
     entry_id: r.entry_id,
     entry_code: r.entry_code,

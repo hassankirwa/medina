@@ -29,6 +29,8 @@ pub enum LineKind {
     /// An invoice, or an opening invoice brought in from the old system.
     Invoice,
     Payment,
+    /// Money given back to the customer (F6).
+    Refund,
     /// The mirror of an entry that was reversed (a bounced cheque, a mistaken payment).
     Reversal,
     /// Any other posting on the account (a credit note, an adjustment).
@@ -40,6 +42,7 @@ impl LineKind {
         match self {
             Self::Invoice => "invoice",
             Self::Payment => "payment",
+            Self::Refund => "refund",
             Self::Reversal => "reversal",
             Self::Other => "other",
         }

@@ -15,6 +15,7 @@ import { runTaskSources } from "./financeRuns";
 import { personas } from "./personas";
 import { priceTaskSources } from "./pricing";
 import { procurementTaskSources } from "./procurement";
+import { refundTaskSources } from "./refunds";
 import { salesOrderTaskSources } from "./salesOrders";
 import { countTaskSources } from "./stockCounts";
 import type { TaskSource } from "./taskSource";
@@ -58,6 +59,7 @@ function sources(): TaskSource[] {
     ...adjustmentTaskSources(),
     ...creditNoteTaskSources(),
     ...countTaskSources(),
+    ...refundTaskSources(),
   ];
 }
 

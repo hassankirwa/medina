@@ -80,10 +80,15 @@ pub enum TaskType {
     /// signed it nor drafted or posted the receipt. `document_id` is the goods receipt,
     /// `line_no` its line and `collection` the review.
     QualityReview,
+    /// A refund to a customer (plan `finance-revision` 8, 9). `document_id` is the refund;
+    /// `collection` is the step it waits for: `prepare` or `send` (finance), `approve` (the
+    /// director), `small_cash` (the head of branch, or finance to prepare it) or `hand_over`
+    /// (the branch's counter).
+    Refund,
 }
 
 impl TaskType {
-    pub const ALL: [TaskType; 24] = [
+    pub const ALL: [TaskType; 25] = [
         TaskType::PriceChange,
         TaskType::PriceAgreement,
         TaskType::CreditLimit,
@@ -108,6 +113,7 @@ impl TaskType {
         TaskType::StoppedSeller,
         TaskType::BalanceHold,
         TaskType::QualityReview,
+        TaskType::Refund,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -136,6 +142,7 @@ impl TaskType {
             Self::StoppedSeller => "stopped_seller",
             Self::BalanceHold => "balance_hold",
             Self::QualityReview => "quality_review",
+            Self::Refund => "refund",
         }
     }
 }

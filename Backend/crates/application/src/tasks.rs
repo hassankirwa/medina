@@ -16,6 +16,9 @@
 //!   the head of the customer's home branch (`sales.order.approve_exception` there); a broken
 //!   promise for the customer's collections assignee and finance; a write-off for the
 //!   director (`finance.approve`). Narrowed in the query before the bound.
+//! - A refund (plan `finance-revision` 8) for whoever takes its next step: finance prepares and
+//!   sends it, the director (or the head of branch, small cash) approves, the counter hands
+//!   over cash.
 //! - Waiting: oldest first. Done: newest decision first.
 
 use medina_domain::identity::{BranchScope, Permission};
@@ -132,6 +135,8 @@ fn permission(t: TaskType) -> Permission {
         // Overdue ones also need customers.balance.override (see `may_decide`).
         TaskType::BalanceHold => Permission::CustomersBalanceApprove,
         TaskType::QualityReview => Permission::QualityConfirm,
+        // The step decides (see `may_decide`).
+        TaskType::Refund => Permission::FinanceApprove,
     }
 }
 
@@ -223,8 +228,32 @@ fn may_decide(p: &Principal, row: &TaskRow) -> bool {
                     .is_ok();
             overdue_ok && branch_ok
         }),
+        TaskType::Refund => {
+            let at = |needed| {
+                row.branch_id
+                    .is_some_and(|b| p.access.require_at(needed, b).is_ok())
+            };
+            match row.collection.as_deref() {
+                Some("prepare" | "send") => p.access.has(Permission::FinanceManage),
+                Some("small_cash") => {
+                    p.access.has(Permission::FinanceManage)
+                        || at(Permission::FinanceRefundApproveCash)
+                }
+                Some("hand_over") => at(Permission::FinanceCounter),
+                _ => p.access.has(needed),
+            }
+        }
         _ => p.access.has(needed),
     }
+}
+
+/// Whether the caller made the document, so someone else decides it. Finance may prepare or
+/// send a refund it asked for: only approving is for someone else.
+fn self_created(p: &Principal, row: &TaskRow) -> bool {
+    row.makers.contains(&p.user_id)
+        && !(row.task_type == TaskType::Refund
+            && row.collection.as_deref() == Some("small_cash")
+            && p.access.has(Permission::FinanceManage))
 }
 
 /// The task types the caller holds the deciding permission for (anywhere).
@@ -255,6 +284,14 @@ pub fn decidable_types(p: &Principal) -> Vec<TaskType> {
                         .require_somewhere(Permission::CustomersBalanceOverride)
                         .is_ok()
             }
+            TaskType::Refund => [
+                Permission::FinanceManage,
+                Permission::FinanceApprove,
+                Permission::FinanceRefundApproveCash,
+                Permission::FinanceCounter,
+            ]
+            .into_iter()
+            .any(|needed| p.access.require_somewhere(needed).is_ok()),
             _ => p.access.require_somewhere(permission(*t)).is_ok(),
         })
         .collect()
@@ -321,7 +358,7 @@ where
                     .into_iter()
                     .filter(|r| may_decide(p, r))
                     .map(|row| Task {
-                        self_created: row.makers.contains(&p.user_id),
+                        self_created: self_created(p, &row),
                         row,
                     })
                     .collect()

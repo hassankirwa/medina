@@ -17,6 +17,7 @@ import { financeAccess } from "./finance";
 import { creditAccess } from "./invoices/invoices";
 import { confirmBranches } from "./paymentChecker/api";
 import { paymentAccess } from "./receipts/payments";
+import { refundAccess } from "./refunds/api";
 
 export type FinanceTab =
   | "overview"
@@ -24,6 +25,7 @@ export type FinanceTab =
   | "journals"
   | "payments"
   | "waiting"
+  | "refunds"
   | "day"
   | "closeday"
   | "reconciliation"
@@ -40,6 +42,7 @@ export function FinanceShell({
   credit = false,
   collect = false,
   waiting = false,
+  refunds = false,
   children,
 }: {
   crumbs?: Crumb[];
@@ -52,6 +55,8 @@ export function FinanceShell({
   collect?: boolean;
   /** Payments waiting: open to whoever matches a customer's code at a branch. */
   waiting?: boolean;
+  /** Refunds: open to whoever asks for, approves or hands over one at a branch. */
+  refunds?: boolean;
   children: ReactNode;
 }) {
   const me = useCurrentMe();
@@ -63,7 +68,9 @@ export function FinanceShell({
   const atCollect = collect && collector;
   const matcher = confirmBranches(me).length > 0;
   const atWaiting = waiting && matcher;
-  const open = access.read || atCounter || atCredit || atCollect || atWaiting;
+  const refunder = refundAccess(me).read;
+  const atRefunds = refunds && refunder;
+  const open = access.read || atCounter || atCredit || atCollect || atWaiting || atRefunds;
   const all: Crumb[] = [
     { label: "Workspace", to: "/workspace" },
     {
@@ -76,7 +83,9 @@ export function FinanceShell({
             ? "/finance/collections"
             : atWaiting
               ? "/finance/payments/waiting"
-              : "/finance/counter",
+              : atRefunds
+                ? "/finance/refunds"
+                : "/finance/counter",
     },
   ];
   const subnav = open ? (
@@ -99,6 +108,9 @@ export function FinanceShell({
               </ModuleTab>
               <ModuleTab to="/finance/payments/waiting" active={tab === "waiting"}>
                 Payments waiting
+              </ModuleTab>
+              <ModuleTab to="/finance/refunds" active={tab === "refunds"}>
+                Refunds
               </ModuleTab>
               <ModuleTab to="/finance/day" active={tab === "day"}>
                 Today&apos;s checks
@@ -138,6 +150,11 @@ export function FinanceShell({
               {matcher && (
                 <ModuleTab to="/finance/payments/waiting" active={tab === "waiting"}>
                   Payments waiting
+                </ModuleTab>
+              )}
+              {refunder && (
+                <ModuleTab to="/finance/refunds" active={tab === "refunds"}>
+                  Refunds
                 </ModuleTab>
               )}
               {paymentAccess(me).counterBranches.length > 0 && (

@@ -162,3 +162,14 @@ export const CloseDayPage = lazy(() =>
 export const ReconciliationPage = lazy(() =>
   import("./dailyClose/ReconciliationPage").then((m) => ({ default: m.ReconciliationPage })),
 );
+
+// Refunds (plan `finance-revision` F6).
+export const RefundsPage = lazy(() =>
+  import("./refunds/RefundsPage").then((m) => ({ default: m.RefundsPage })),
+);
+export const NewRefundPage = lazy(() =>
+  import("./refunds/NewRefundPage").then((m) => ({ default: m.NewRefundPage })),
+);
+export const RefundPage = lazy(() =>
+  import("./refunds/RefundPage").then((m) => ({ default: m.RefundPage })),
+);

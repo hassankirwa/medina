@@ -28,6 +28,7 @@ function credit(open: string, branch: (typeof branches)[keyof typeof branches], 
   moneyOf(UHURU).credits.push({
     line_id: crypto.randomUUID(),
     held: "0.00",
+    refunding: "0.00",
     payment_id: crypto.randomUUID(),
     document: doc,
     date: "2026-12-20",

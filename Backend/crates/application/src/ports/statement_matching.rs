@@ -25,6 +25,8 @@ pub enum LineStatus {
     SetAside,
     /// One side of a transfer between Medina's own accounts (finance F5).
     Transfer,
+    /// A refund to a customer leaving the account (F6).
+    Refund,
 }
 
 impl LineStatus {
@@ -36,6 +38,7 @@ impl LineStatus {
             Self::Bounced => "bounced",
             Self::SetAside => "set_aside",
             Self::Transfer => "transfer",
+            Self::Refund => "refund",
         }
     }
 
@@ -47,6 +50,7 @@ impl LineStatus {
             "bounced" => Self::Bounced,
             "set_aside" => Self::SetAside,
             "transfer" => Self::Transfer,
+            "refund" => Self::Refund,
             _ => return None,
         })
     }

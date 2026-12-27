@@ -332,6 +332,7 @@ export const SAMPLE_CREDIT_CONTROL: CreditControlValue = {
   relief_years: 3,
   suggested_limit: { months: 12, cover: "1.2", round_to: "10000.00", slow_days: 15, min_months: 3 },
   balance_approver_must_differ: false,
+  cash_refund_limit: null,
 };
 
 const whole = (n: number, lo: number, hi: number) => Number.isInteger(n) && n >= lo && n <= hi;
@@ -341,6 +342,8 @@ export function checkCreditControl(v: CreditControlValue): Record<string, string
   const e: Record<string, string> = {};
   if (!whole(v.overdue.days, 1, 365)) e["value.overdue.days"] = "1 to 365 days.";
   if (!cleanMoney(v.overdue.ignore_under)) e["value.overdue.ignore_under"] = "Enter an amount.";
+  if (v.cash_refund_limit && !cleanMoney(v.cash_refund_limit))
+    e["value.cash_refund_limit"] = "Enter an amount, or leave it empty.";
   if (!whole(v.over_limit.percent, 50, 500)) e["value.over_limit.percent"] = "50 to 500 percent.";
   if (!whole(v.bounced_cheque.days, 1, 365)) e["value.bounced_cheque.days"] = "1 to 365 days.";
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(v.run_at)) e["value.run_at"] = "A time such as 06:00.";

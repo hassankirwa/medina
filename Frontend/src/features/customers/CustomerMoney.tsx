@@ -1,6 +1,6 @@
 //! A customer's money on account (plan `finance-revision` 4.1, 4.5, 5A.4; F2), on the Credit
 //! tab for everyone who reads customers:
-//! - Available (confirmed, not held), held for orders (F3) and waiting for confirmation, with
+//! - Available (confirmed, not held), held for orders (F3) or a refund (F6) and waiting for confirmation, with
 //!   each credit and how it was confirmed, and which orders hold what.
 //! - The seller's check: the code the customer reads out, or their whole message pasted, at
 //!   the seller's branch. The branch's payments waiting for a customer show amount, time and
@@ -31,6 +31,15 @@ import {
 } from "../finance/paymentChecker/api";
 import { HoldRow } from "../finance/balanceHolds/BalancePanel";
 import { useHolds, type BalanceHold } from "../finance/balanceHolds/api";
+import { Badge } from "../finance/dailyClose/parts";
+import {
+  mayRequestAt,
+  REFUND_METHOD,
+  REFUND_STATUS,
+  refundAccess,
+  useRefunds,
+} from "../finance/refunds/api";
+import { RefundAccountsPanel } from "../finance/refunds/RefundAccounts";
 import type { Customer } from "./api";
 
 const newKey = () => crypto.randomUUID();
@@ -239,6 +248,51 @@ function CustomerHolds({ customerId }: { customerId: string }) {
   );
 }
 
+/** "(KES 500.00 held for orders, KES 200.00 for a refund)". */
+function heldText(c: CustomerCredit): string {
+  const refund = Number(c.refunding);
+  const orders = Number(c.held) - refund;
+  const parts = [
+    orders > 0 && `KES ${amount(orders.toFixed(2))} held for orders`,
+    refund > 0 && `KES ${amount(c.refunding)} held for a refund`,
+  ].filter(Boolean);
+  return parts.length ? ` (${parts.join(", ")})` : "";
+}
+
+/** The customer's refunds, newest first, for whoever sees refunds. */
+function CustomerRefunds({ customerId }: { customerId: string }) {
+  const reads = refundAccess(useCurrentMe()).read;
+  const refunds = useRefunds({ customer_id: customerId, limit: 10 }, reads);
+  if (!refunds.data?.items.length) return null;
+  return (
+    <section
+      aria-labelledby="customer-refunds"
+      className="glass flex flex-col gap-2 px-5 py-4 sm:px-7"
+    >
+      <h3 id="customer-refunds" className="text-base font-bold">
+        Refunds
+      </h3>
+      <ul className="flex flex-col gap-2 text-sm">
+        {refunds.data.items.map((r) => (
+          <li key={r.id} className="flex flex-wrap items-center gap-2">
+            <Link
+              to="/finance/refunds/$refundId"
+              params={{ refundId: r.id }}
+              className="font-semibold underline"
+            >
+              {r.code}
+            </Link>
+            <span>
+              KES {amount(r.amount)} by {REFUND_METHOD[r.method]}, from {r.source_document}
+            </span>
+            <Badge of={REFUND_STATUS} value={r.status} />
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 export function CustomerMoneyPanel({ customer }: { customer: Customer }) {
   const me = useCurrentMe();
   const money = useCustomerMoney(customer.id);
@@ -265,7 +319,7 @@ export function CustomerMoneyPanel({ customer }: { customer: Customer }) {
                 </dd>
               </div>
               <div>
-                <dt className="text-sm text-ink-subtle">Held for orders</dt>
+                <dt className="text-sm text-ink-subtle">Held</dt>
                 <dd className="text-lg font-bold">KES {amount(money.data.held)}</dd>
               </div>
               <div>
@@ -286,7 +340,7 @@ export function CustomerMoneyPanel({ customer }: { customer: Customer }) {
                     <span>
                       <span className="font-semibold">{c.document}</span> · {c.date}
                       {c.branch_name && ` · ${c.branch_name}`} · KES {amount(c.open)}
-                      {c.held !== "0.00" && ` (KES ${amount(c.held)} held)`}
+                      {heldText(c)}
                       <span
                         className={clsx(
                           "block text-xs",
@@ -302,6 +356,18 @@ export function CustomerMoneyPanel({ customer }: { customer: Customer }) {
                       (c.method === "mpesa" || c.method === "bank_transfer") &&
                       c.recorded_by_id !== me.user_id &&
                       mayHandCheck(me, c.branch_id) && <HandCheckButton credit={c} />}
+                    {c.confirmation !== "waiting" &&
+                      Number(c.open) > Number(c.held) &&
+                      mayRequestAt(me, c.branch_id) && (
+                        <Link
+                          to="/finance/refunds/new"
+                          search={{ customer: customer.id, line: c.line_id }}
+                          className="btn btn-secondary"
+                          aria-label={`Refund ${c.document}`}
+                        >
+                          Refund
+                        </Link>
+                      )}
                   </li>
                 ))}
               </ul>
@@ -309,8 +375,10 @@ export function CustomerMoneyPanel({ customer }: { customer: Customer }) {
           </>
         )}
       </section>
+      <CustomerRefunds customerId={customer.id} />
       <CustomerHolds customerId={customer.id} />
       <CodeCheckForm customer={customer} />
+      <RefundAccountsPanel customerId={customer.id} />
     </div>
   );
 }

@@ -37,11 +37,12 @@ use crate::ports::daily_close::{
 use crate::supplier_bills::require_reader;
 
 /// The kinds finance may explain; `no_customer` is matched or set aside.
-pub const EXPLAINED_KINDS: [&str; 7] = [
+pub const EXPLAINED_KINDS: [&str; 8] = [
     "amount_differs",
     "not_on_statement",
     "code_used_twice",
     "transfer_late",
+    "refund_late",
     "released_unpaid",
     "not_invoiced",
     "cash_with_driver",

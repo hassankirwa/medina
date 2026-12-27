@@ -220,12 +220,12 @@ pub trait BalanceHoldStore: Send + Sync {
         order: SalesOrderId,
     ) -> impl Future<Output = AppResult<Option<OrderContext>>> + Send;
 
-    /// Overdue debit items of a customer on `today` (Nairobi).
+    /// Debit items of a customer overdue on `today` (Nairobi); every unpaid one with `None`.
     fn overdue_items(
         &self,
         org: OrganizationId,
         customer: CustomerId,
-        today: Date,
+        today: Option<Date>,
     ) -> impl Future<Output = AppResult<Vec<OverdueItem>>> + Send;
 
     /// Inserts the holds in one transaction. The database refuses money already held

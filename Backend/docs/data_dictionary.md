@@ -1519,3 +1519,22 @@ Per account and month: the statement's `closing_balance`, the `difference` from 
 
 ### Month end (added checks)
 `branch_days_closed`, `items_explained`, `statement_balances` (all blocking).
+
+## Refunds (plan `finance-revision` F6, ADR 0024, 2026-12-27)
+
+Migrations `20261226000019_refund_line_status.sql` (statement line status `refund`) and `20261226000020_customer_refunds.sql`. Permissions `finance.refund.request` (branch; sales clerks, telesales, branch managers, finance) and `finance.refund.approve_cash` (branch; branch managers). Setting `cash_refund_limit` in credit control. Written by `postgres/refunds.rs`.
+
+### customer_refund_accounts
+A customer's M-Pesa number (`+254…`) or bank account (`bank_name`), with `holder_name`. `checked_by` is never `added_by`. Trigger `customer_refund_accounts_guard`: never edited, only checked once and retired. One live row per customer, kind, number and bank.
+
+### customer_refunds
+Number `RFD-<year>-00001`. `source_line_id` is the credit it gives back, `payment_id` its payment (null for a credit note), `branch_id` where the money was received. `status`: `requested`, `prepared`, `approved`, `paid`, `rejected`, `withdrawn`, `returned`. `small_cash`: cash within the head of branch's limit when asked for. Constraint `customer_refunds_two_people`: `approved_by` is neither who asked nor who prepared. Once sent: `paid_on`, `reference` (M-Pesa code or bank reference, once per account) or `received_by` (cash), `charge`, `entry_id` (source `customer_refund`) and `debit_line_id`, matched to `source_line_id`. Trigger `customer_refunds_guard`: what was asked for never changes, and only the listed steps are allowed. Never deleted.
+
+### customer_refund_lines
+The statement line that shows a refund leaving: one live line per refund and one refund per line. Undone rows stay.
+
+### Rules in the database
+`customer_refunding_on(line)`: what open refunds set aside on a credit; `customer_balance_held_on(line)` now includes it. Trigger `customer_refunds_check`: the customer's own unheld credit, and an account of theirs that is checked and in use. Trigger `finance_matches_refunded`: the match between a sent refund and its payment is undone only by returning the refund.
+
+### Reconciliation, month end and My Tasks (added)
+Open item `refund_late`: sent, not on the statement after one working day. Month-end check `refunds_settled` (blocking). Task type `refund`; `collection` is the step: `prepare`, `approve`, `small_cash`, `send`, `hand_over`.

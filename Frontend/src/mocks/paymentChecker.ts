@@ -167,6 +167,7 @@ export function moneyOf(customerId: string): Money {
             {
               line_id: crypto.randomUUID(),
               held: "0.00",
+              refunding: "0.00",
               payment_id: crypto.randomUUID(),
               document: "RCP-2026-00850",
               date: "2026-12-23",
@@ -446,6 +447,7 @@ export const paymentCheckerHandlers = [
     m.credits.push({
       line_id: crypto.randomUUID(),
       held: "0.00",
+      refunding: "0.00",
       payment_id: r.payment_id,
       document: paymentCode,
       date: "2026-12-24",

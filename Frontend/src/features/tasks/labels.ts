@@ -38,6 +38,7 @@ export const TASK_TYPES: TaskType[] = [
   "payment_phone",
   "stopped_seller",
   "balance_hold",
+  "refund",
 ];
 
 export const TASK_TYPE_LABEL: Record<TaskType, string> = {
@@ -64,6 +65,7 @@ export const TASK_TYPE_LABEL: Record<TaskType, string> = {
   payment_phone: "Payment checker phone",
   stopped_seller: "Seller stopped: wrong payment codes",
   balance_hold: "Customer balance to confirm",
+  refund: "Customer refund",
   quality_review: "QA sign-off to confirm",
 };
 
@@ -107,6 +109,7 @@ export function documentLabel(t: Task): string {
     case "payment_phone":
     case "stopped_seller":
     case "balance_hold":
+    case "refund":
       return t.title;
     case "deliveries_to_invoice":
     case "sales_order":
@@ -117,6 +120,15 @@ export function documentLabel(t: Task): string {
       return n == null ? t.title : `DR-${pad(n, 5)}`;
   }
 }
+
+/** What a refund waits for (`collection` of its task). */
+const REFUND_STAGE: Record<string, string> = {
+  prepare: "To prepare",
+  approve: "To approve",
+  small_cash: "Small cash refund to approve",
+  send: "To send",
+  hand_over: "Cash to hand over",
+};
 
 /** A second line under the document, when the title adds something the number does not. */
 export function documentDetail(t: Task): string | null {
@@ -132,6 +144,8 @@ export function documentDetail(t: Task): string | null {
       const n = t.number;
       return n == null ? null : `CLR-${pad(n, 5)}`;
     }
+    case "refund":
+      return REFUND_STAGE[t.collection ?? ""] ?? null;
     default:
       return null;
   }
@@ -215,6 +229,7 @@ export type TaskLink =
   | { to: "/finance/write-offs/$writeOffId"; params: { writeOffId: string } }
   | { to: "/finance/invoices/ready" }
   | { to: "/settings/payment-checker" }
+  | { to: "/finance/refunds/$refundId"; params: { refundId: string } }
   | { to: "/sales/balance-holds/$holdId"; params: { holdId: string } }
   | { to: "/customers/$customerId"; params: { customerId: string } };
 
@@ -287,6 +302,8 @@ export function taskLink(t: Task): TaskLink {
       return { to: "/settings/payment-checker" };
     case "balance_hold":
       return { to: "/sales/balance-holds/$holdId", params: { holdId: t.document_id } };
+    case "refund":
+      return { to: "/finance/refunds/$refundId", params: { refundId: t.document_id } };
   }
 }
 

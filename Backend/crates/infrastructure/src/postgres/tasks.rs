@@ -1773,6 +1773,87 @@ async fn balance_holds(
         .collect()
 }
 
+const REFUNDS: &str = "
+    SELECT r.id, r.requested_by, r.prepared_by, u.display_name AS requested_by_name,
+           r.requested_at, COALESCE(r.approved_at, r.closed_at) AS decided_at, r.branch_id,
+           b.name AS branch_name, r.amount::text AS total, c.name AS customer_name, r.reason,
+           r.approved_at IS NOT NULL AS approved,
+           CASE WHEN r.status = 'prepared' THEN 'approve'
+                WHEN r.status = 'approved' AND r.method = 'cash' THEN 'hand_over'
+                WHEN r.status = 'approved' THEN 'send'
+                WHEN r.small_cash THEN 'small_cash'
+                ELSE 'prepare' END AS stage
+    FROM customer_refunds r
+    JOIN branches b ON b.id = r.branch_id
+    JOIN customers c ON c.id = r.customer_id
+    JOIN users u ON u.id = r.requested_by
+    WHERE r.organization_id = $1";
+
+/// Refunds waiting for their next step (plan `finance-revision` 8); done: the ones the user
+/// approved or refused. `sites` is not applied before the bound: finance and the director
+/// decide them for every branch, and open refunds are few.
+async fn refunds(
+    store: &PgDirectory,
+    org: OrganizationId,
+    decided: Option<(UserId, OffsetDateTime)>,
+) -> AppResult<Vec<TaskRow>> {
+    let rows = match decided {
+        None => {
+            sqlx::query(sqlx::AssertSqlSafe(format!(
+                "{REFUNDS} AND r.status IN ('requested', 'prepared', 'approved')
+             ORDER BY r.requested_at, r.id LIMIT $2"
+            )))
+            .bind(org.as_uuid())
+            .bind(WAITING_CAP)
+            .fetch_all(&store.pool)
+            .await
+        }
+        Some((by, since)) => {
+            sqlx::query(sqlx::AssertSqlSafe(format!(
+                "{REFUNDS} AND ((r.approved_by = $2 AND r.approved_at >= $3)
+                    OR (r.status = 'rejected' AND r.closed_by = $2 AND r.closed_at >= $3))
+             ORDER BY COALESCE(r.approved_at, r.closed_at) DESC, r.id LIMIT $4"
+            )))
+            .bind(org.as_uuid())
+            .bind(by.as_uuid())
+            .bind(since)
+            .bind(DONE_CAP)
+            .fetch_all(&store.pool)
+            .await
+        }
+    }
+    .map_err(db)?;
+    rows.iter()
+        .map(|r| {
+            let customer: String = r.try_get("customer_name").map_err(db)?;
+            let mut t = base(r, TaskType::Refund, customer.clone())?;
+            let stage: String = r.try_get("stage").map_err(db)?;
+            // Only an approval is never one's own.
+            if matches!(stage.as_str(), "approve" | "small_cash") {
+                t.makers = makers(r, &["requested_by", "prepared_by"])?;
+            }
+            t.stake.push(StakePart::Total {
+                amount: r.try_get("total").map_err(db)?,
+            });
+            t.stake.push(StakePart::Party { name: customer });
+            t.stake.push(StakePart::Reason {
+                text: r.try_get("reason").map_err(db)?,
+            });
+            if decided.is_some() {
+                t.decision = Some(if r.try_get("approved").map_err(db)? {
+                    TaskDecision::Approved
+                } else {
+                    TaskDecision::Rejected
+                });
+                t.decided_at = decided_at(r)?;
+            } else {
+                t.collection = Some(stage);
+            }
+            Ok(t)
+        })
+        .collect()
+}
+
 const WRITE_OFFS: &str = "
     SELECT w.id, w.requested_by, u.display_name AS requested_by_name,
            w.requested_at, w.decided_at, w.branch_id, b.name AS branch_name,
@@ -1997,6 +2078,9 @@ impl TaskStore for PgDirectory {
         if wants(TaskType::QualityReview) {
             out.extend(quality_reviews(self, organization, None, sites).await?);
         }
+        if wants(TaskType::Refund) {
+            out.extend(refunds(self, organization, None).await?);
+        }
         Ok(out)
     }
 
@@ -2077,6 +2161,9 @@ impl TaskStore for PgDirectory {
         }
         if wants(TaskType::QualityReview) {
             out.extend(quality_reviews(self, organization, by, None).await?);
+        }
+        if wants(TaskType::Refund) {
+            out.extend(refunds(self, organization, by).await?);
         }
         Ok(out)
     }

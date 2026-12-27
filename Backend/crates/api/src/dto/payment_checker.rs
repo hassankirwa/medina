@@ -451,8 +451,10 @@ pub struct CustomerCreditDto {
     pub recorded_by_id: Option<Uuid>,
     /// What is left of it on account.
     pub open: String,
-    /// Of `open`, what balance holds set aside for orders.
+    /// Of `open`, what is set aside for orders, or for a refund asked for.
     pub held: String,
+    /// Of `held`, the part for refunds.
+    pub refunding: String,
     pub confirmation: ConfirmationDto,
     pub checked_by_name: Option<String>,
 }
@@ -470,6 +472,7 @@ impl From<CreditLine> for CustomerCreditDto {
             recorded_by_id: c.recorded_by.map(|u| u.as_uuid()),
             open: c.open.to_string(),
             held: c.held.to_string(),
+            refunding: c.refunding.to_string(),
             confirmation: match c.confirmation {
                 Confirmation::Cash => ConfirmationDto::Cash,
                 Confirmation::Receipt => ConfirmationDto::Receipt,
@@ -490,7 +493,7 @@ pub struct CustomerMoneyDto {
     pub customer_id: Uuid,
     /// Confirmed and not held.
     pub available: String,
-    /// Set aside for named orders.
+    /// Set aside for named orders or refunds.
     pub held: String,
     /// Recorded, not yet confirmed.
     pub waiting: String,

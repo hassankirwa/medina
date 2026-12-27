@@ -645,6 +645,11 @@ pub struct CreditControlValueDto {
     /// logged as self-confirmed.
     #[serde(default)]
     pub balance_approver_must_differ: bool,
+    /// Cash refunds up to this, for one customer in a day, need only the head of branch's
+    /// approval. Null (default): every refund goes to the director.
+    #[serde(default)]
+    #[schema(example = "2000.00")]
+    pub cash_refund_limit: Option<String>,
 }
 
 fn default_relief_years() -> i64 {

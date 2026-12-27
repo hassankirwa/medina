@@ -47,6 +47,7 @@ export const branches: Record<"main" | "mombasa" | "kisumu", Branch> = {
 };
 
 const telesales = [
+  "finance.refund.request",
   "customers.balance.use",
   "customers.payment.check",
   "customers.payment.confirm",
@@ -82,6 +83,8 @@ const branchHead = [
   "customers.hold",
   "finance.counter",
   "finance.till.close",
+  "finance.refund.approve_cash",
+  "finance.refund.request",
   "finance.payment_accounts.manage",
   "customers.manage",
   "customers.read",
@@ -125,6 +128,7 @@ const directorBranch = [
 ];
 
 const financeBranch = [
+  "finance.refund.request",
   "customers.balance.use",
   "customers.payment.check",
   "customers.payment.confirm",

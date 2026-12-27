@@ -628,7 +628,7 @@ UAT supports all three classes, with rates by date and exceptions for single pro
 **Done when:** a KES 500 cash shortage is found, explained and approved; till money moved to Gulf matches both statements and is not counted as a sale; every branch shows on one page.
 
 ### F6: Refunds
-- [ ] Section 8.
+- [x] Section 8. Built 27 Dec 2026 (ADR 0024, BD-71 to BD-73). Notes: one refund gives back one payment, from the branch that received it; its money is set aside from the moment it is asked for; M-Pesa numbers and bank accounts are saved on the customer and checked by someone else; the head of branch's cash limit is per customer and day, empty by default; Medina records the sending, it does not send the money; a month does not close with a refund still open. Accounts wait for the accountant (question 6).
 
 **Done when:** held money cannot be refunded; the preparer cannot approve; the customer statement shows the payment and refund clearly.
 

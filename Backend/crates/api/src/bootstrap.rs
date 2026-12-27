@@ -39,9 +39,9 @@ fn api_v1() -> Router<AppState> {
         delivery_runs, finance, finance_settings, goods_receipts, imports, invoices, me, month_end,
         opening_invoices, payables, payment_accounts, payment_checker, payment_on_delivery,
         payment_runs, pick_lists, price_agreements, prices, pricing, products, purchase_orders,
-        put_away, receivables, receiving_qa, sales_orders, scanning, search, statement_runs,
-        statements, stock, supplier_bills, suppliers, take_payment, tasks, telesales, transfers,
-        users, vat_classes, vat_relief, warehouse, write_offs,
+        put_away, receivables, receiving_qa, refunds, sales_orders, scanning, search,
+        statement_runs, statements, stock, supplier_bills, suppliers, take_payment, tasks,
+        telesales, transfers, users, vat_classes, vat_relief, warehouse, write_offs,
     };
     Router::new()
         .route("/me", get(me::me))
@@ -485,6 +485,29 @@ fn api_v1() -> Router<AppState> {
         .route(
             "/finance/money-transfers/{id}/cancel",
             post(daily_close::cancel),
+        )
+        .route("/finance/refunds", get(refunds::list).post(refunds::create))
+        .route("/finance/refunds/options", get(refunds::options))
+        .route("/finance/refunds/{id}", get(refunds::get_one))
+        .route("/finance/refunds/{id}/prepare", post(refunds::prepare))
+        .route("/finance/refunds/{id}/approve", post(refunds::approve))
+        .route("/finance/refunds/{id}/reject", post(refunds::reject))
+        .route("/finance/refunds/{id}/withdraw", post(refunds::withdraw))
+        .route("/finance/refunds/{id}/send", post(refunds::send))
+        .route("/finance/refunds/{id}/return", post(refunds::give_back))
+        .route("/finance/refunds/{id}/match", post(refunds::match_line))
+        .route("/finance/refunds/{id}/unmatch", post(refunds::unmatch_line))
+        .route(
+            "/customers/{customer_id}/refund-accounts",
+            get(refunds::accounts).post(refunds::add_account),
+        )
+        .route(
+            "/finance/refund-accounts/{id}/check",
+            post(refunds::check_account),
+        )
+        .route(
+            "/finance/refund-accounts/{id}/retire",
+            post(refunds::retire_account),
         )
         .route(
             "/organization/document-details",

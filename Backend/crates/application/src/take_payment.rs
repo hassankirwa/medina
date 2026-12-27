@@ -139,7 +139,7 @@ pub async fn take<
     if !balance.is_zero() {
         principal.require_at(Permission::CustomersBalanceUse, site)?;
         if !store
-            .overdue_items(org, ctx.customer_id, crate::opening_invoices::today())
+            .overdue_items(org, ctx.customer_id, Some(crate::opening_invoices::today()))
             .await?
             .is_empty()
         {

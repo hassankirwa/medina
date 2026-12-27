@@ -17,6 +17,7 @@ use time::Date;
 use uuid::Uuid;
 
 use super::PgDirectory;
+use super::customer_payments::{CODE_SQL, REFUND_MATCH_SQL};
 use super::finance::parse_money;
 use super::support::db;
 
@@ -50,7 +51,11 @@ fn lines_sql(filter: &str) -> String {
                 oi.balance_due::text AS open_text, e.source_type, e.description,
                 e.reverses_entry_id IS NOT NULL AS reversal, e.reason,
                 oinv.invoice_number, p.year AS payment_year, p.number AS payment_number,
-                p.method::text AS payment_method, p.reference AS payment_reference
+                p.method::text AS payment_method, p.reference AS payment_reference,
+                rf.year AS refund_year, rf.number AS refund_number, rf.method AS refund_method,
+                rf.reference AS refund_reference,
+                (SELECT {CODE_SQL} FROM customer_payments p WHERE p.id = rf.payment_id)
+                    AS refunded_payment
          FROM finance_lines fl
          JOIN finance_accounts a ON a.id = fl.account_id AND a.kind::text = 'receivable'
          JOIN finance_entries e ON e.id = fl.entry_id
@@ -59,6 +64,8 @@ fn lines_sql(filter: &str) -> String {
            ON e.source_type = 'opening_invoice' AND oinv.id = e.source_id
          LEFT JOIN customer_payments p
            ON e.source_type = 'customer_payment' AND p.id = e.source_id
+         LEFT JOIN customer_refunds rf
+           ON e.source_type = 'customer_refund' AND rf.id = e.source_id
          WHERE fl.organization_id = $1 AND fl.customer_id = $2 AND {filter}"
     )
 }
@@ -87,6 +94,11 @@ fn account_line(r: &PgRow) -> AppResult<AccountLine> {
         .map_err(db)?
         .zip(r.try_get::<Option<i64>, _>("payment_number").map_err(db)?)
         .map(|(y, n)| document_code("RCP", i32::from(y), n));
+    let refund = r
+        .try_get::<Option<i16>, _>("refund_year")
+        .map_err(db)?
+        .zip(r.try_get::<Option<i64>, _>("refund_number").map_err(db)?)
+        .map(|(y, n)| document_code("RFD", i32::from(y), n));
     let reversal: bool = r.try_get("reversal").map_err(db)?;
     let (kind, document, detail) = if reversal {
         let reason: Option<String> = r.try_get("reason").map_err(db)?;
@@ -110,6 +122,18 @@ fn account_line(r: &PgRow) -> AppResult<AccountLine> {
             None => label.to_owned(),
         };
         (LineKind::Payment, code, Some(detail))
+    } else if let Some(code) = refund {
+        let method: String = r.try_get("refund_method").map_err(db)?;
+        let reference: Option<String> = r.try_get("refund_reference").map_err(db)?;
+        let of: Option<String> = r.try_get("refunded_payment").map_err(db)?;
+        let mut detail = method_label(&method).to_owned();
+        if let Some(reference) = reference {
+            detail.push_str(&format!(" {reference}"));
+        }
+        if let Some(of) = of {
+            detail.push_str(&format!(", refund of {of}"));
+        }
+        (LineKind::Refund, code, Some(detail))
     } else if source == "customer_invoice" {
         (LineKind::Invoice, entry_code.clone(), description)
     } else {
@@ -161,7 +185,8 @@ impl ReceivablesStore for PgDirectory {
                      JOIN finance_entries ie ON ie.id = il.entry_id
                      JOIN finance_lines pl ON pl.id = m.credit_line_id
                      JOIN finance_entries pe ON pe.id = pl.entry_id
-                     WHERE il.customer_id = c.id AND m.undone_at IS NULL) AS days_to_pay,
+                     WHERE il.customer_id = c.id AND m.undone_at IS NULL
+                       AND NOT {REFUND_MATCH_SQL}) AS days_to_pay,
                     lp.entry_date AS last_payment_date, lp.amount::text AS last_payment_amount
              FROM items
              JOIN customers c ON c.id = items.customer_id

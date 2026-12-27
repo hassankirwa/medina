@@ -50,6 +50,8 @@ pub enum CustomerPaymentStatusDto {
     PartAllocated,
     /// Not matched to any invoice.
     OnAccount,
+    /// Given back to the customer; none of it is on an invoice.
+    Refunded,
     Reversed,
 }
 
@@ -59,6 +61,7 @@ impl From<PaymentStatus> for CustomerPaymentStatusDto {
             PaymentStatus::Allocated => Self::Allocated,
             PaymentStatus::PartAllocated => Self::PartAllocated,
             PaymentStatus::OnAccount => Self::OnAccount,
+            PaymentStatus::Refunded => Self::Refunded,
             PaymentStatus::Reversed => Self::Reversed,
         }
     }
@@ -70,6 +73,7 @@ impl From<CustomerPaymentStatusDto> for PaymentStatus {
             CustomerPaymentStatusDto::Allocated => Self::Allocated,
             CustomerPaymentStatusDto::PartAllocated => Self::PartAllocated,
             CustomerPaymentStatusDto::OnAccount => Self::OnAccount,
+            CustomerPaymentStatusDto::Refunded => Self::Refunded,
             CustomerPaymentStatusDto::Reversed => Self::Reversed,
         }
     }
@@ -186,6 +190,8 @@ pub struct CustomerPaymentDto {
     pub allocated: String,
     /// Not matched: used against the next invoice.
     pub on_account: String,
+    /// Given back to the customer by refunds.
+    pub refunded: String,
     pub status: CustomerPaymentStatusDto,
     pub entry_id: Uuid,
     pub entry_code: String,
@@ -234,6 +240,7 @@ impl From<CustomerPayment> for CustomerPaymentDto {
             at_counter: p.at_counter,
             allocated: p.allocated.to_string(),
             on_account: p.on_account.to_string(),
+            refunded: p.refunded.to_string(),
             status: p.status.into(),
             entry_id: p.entry_id.as_uuid(),
             entry_code: p.entry_code,

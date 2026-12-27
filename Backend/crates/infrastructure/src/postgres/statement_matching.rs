@@ -726,6 +726,7 @@ impl StatementStore for PgDirectory {
         )
         .await?;
         super::money_transfers::auto_match_in(&mut tx, meta, None).await?;
+        super::refunds::auto_match_in(&mut tx, meta, None).await?;
         let saved = sqlx::query(sqlx::AssertSqlSafe(format!(
             "{IMPORT_SELECT} WHERE i.id = $1"
         )))

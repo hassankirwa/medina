@@ -49,6 +49,8 @@ pub enum StatementLineStatusDto {
     SetAside,
     /// One side of a transfer between Medina's own accounts.
     Transfer,
+    /// A refund to a customer leaving the account.
+    Refund,
 }
 
 impl From<LineStatus> for StatementLineStatusDto {
@@ -60,6 +62,7 @@ impl From<LineStatus> for StatementLineStatusDto {
             LineStatus::Bounced => Self::Bounced,
             LineStatus::SetAside => Self::SetAside,
             LineStatus::Transfer => Self::Transfer,
+            LineStatus::Refund => Self::Refund,
         }
     }
 }
@@ -73,6 +76,7 @@ impl From<StatementLineStatusDto> for LineStatus {
             StatementLineStatusDto::Bounced => Self::Bounced,
             StatementLineStatusDto::SetAside => Self::SetAside,
             StatementLineStatusDto::Transfer => Self::Transfer,
+            StatementLineStatusDto::Refund => Self::Refund,
         }
     }
 }

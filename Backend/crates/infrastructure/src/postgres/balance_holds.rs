@@ -462,7 +462,7 @@ impl BalanceHoldStore for PgDirectory {
             hold_over: r.try_get("hold_over").map_err(db)?,
             uninvoiced: money_of(&r, "uninvoiced_text")?,
             held: money_of(&r, "held_text")?,
-            overdue: self.overdue_items(org, customer, today).await?,
+            overdue: self.overdue_items(org, customer, Some(today)).await?,
         }))
     }
 
@@ -470,10 +470,10 @@ impl BalanceHoldStore for PgDirectory {
         &self,
         org: OrganizationId,
         customer: CustomerId,
-        today: Date,
+        today: Option<Date>,
     ) -> AppResult<Vec<OverdueItem>> {
         let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
-            "SELECT oi.line_id, oi.due_date, oi.balance_due::text AS due_text, i.id AS invoice_id,
+            "SELECT oi.line_id, COALESCE(oi.due_date, oi.entry_date) AS due_date, oi.balance_due::text AS due_text, i.id AS invoice_id,
                     CASE WHEN i.id IS NOT NULL THEN {INVOICE_CODE_SQL}
                          ELSE 'JE-' || e.year || '-' || CASE WHEN e.number < 100000
                               THEN lpad(e.number::text, 5, '0') ELSE e.number::text END
@@ -484,8 +484,8 @@ impl BalanceHoldStore for PgDirectory {
              JOIN finance_entries e ON e.id = l.entry_id
              LEFT JOIN sales_invoices i ON i.entry_id = e.id AND i.status = 'issued'
              WHERE oi.organization_id = $1 AND oi.customer_id = $2 AND oi.side = 'debit'
-               AND oi.balance_due > 0 AND oi.due_date < $3
-             ORDER BY oi.due_date, oi.line_id"
+               AND oi.balance_due > 0 AND ($3::date IS NULL OR oi.due_date < $3)
+             ORDER BY 2, oi.line_id"
         )))
         .bind(org.as_uuid())
         .bind(customer.as_uuid())

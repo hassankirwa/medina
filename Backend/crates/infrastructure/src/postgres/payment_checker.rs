@@ -368,7 +368,8 @@ pub(crate) async fn money_in(
 ) -> AppResult<CustomerMoney> {
     let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT oi.line_id, oi.entry_date, oi.balance_due::text AS open_text,
-                customer_balance_held_on(oi.line_id)::text AS held_text, p.id AS payment_id,
+                customer_balance_held_on(oi.line_id)::text AS held_text,
+                customer_refunding_on(oi.line_id)::text AS refunding_text, p.id AS payment_id,
                 p.method::text AS method, COALESCE(p.branch_id, e.branch_id) AS branch_id,
                 b.name AS branch_name, p.recorded_by,
                 CASE WHEN p.id IS NOT NULL THEN {CODE_SQL}
@@ -433,6 +434,7 @@ pub(crate) async fn money_in(
                 .map(UserId::from_uuid),
             open,
             held,
+            refunding: money_of(r, "refunding_text")?,
             confirmation,
             checked_by_name: r.try_get("checked_by_name").map_err(db)?,
         });

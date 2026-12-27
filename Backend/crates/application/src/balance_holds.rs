@@ -235,7 +235,7 @@ pub async fn use_on_order<S: BalanceHoldStore + PaymentCheckerStore>(
     );
     let reason = text(&mut errors, "reason", input.reason.as_deref(), 500, false);
     let overdue = !store
-        .overdue_items(org, ctx.customer_id, today())
+        .overdue_items(org, ctx.customer_id, Some(today()))
         .await?
         .is_empty();
     if overdue && reason.is_none() {
@@ -519,6 +519,7 @@ mod tests {
             recorded_by: None,
             open: m(open),
             held: m(held),
+            refunding: Money::ZERO,
             confirmation,
             checked_by_name: None,
         }

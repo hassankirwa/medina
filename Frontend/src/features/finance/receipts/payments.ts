@@ -61,6 +61,7 @@ export const PAYMENT_STATUSES: PaymentStatus[] = [
   "allocated",
   "part_allocated",
   "on_account",
+  "refunded",
   "reversed",
 ];
 
@@ -72,6 +73,7 @@ export const PAYMENT_STATUS_LABEL: Record<PaymentStatus, string> = {
   allocated: "Allocated",
   part_allocated: "Part allocated",
   on_account: "On account",
+  refunded: "Refunded",
   reversed: "Reversed",
 };
 
@@ -79,6 +81,7 @@ export const PAYMENT_STATUS_TONE: Record<PaymentStatus, string> = {
   allocated: "bg-success-50 text-success",
   part_allocated: "bg-info-50 text-brand-700",
   on_account: "bg-warning-50 text-warning",
+  refunded: "bg-line/60 text-ink-muted",
   reversed: "bg-line/60 text-ink-muted",
 };
 
@@ -86,6 +89,8 @@ export const PAYMENT_ERROR: Record<string, string> = {
   DUPLICATE_REFERENCE: "This reference is already recorded.",
   PAYMENT_ACCOUNTS:
     "This branch has no account for that method yet. Finance sets up the journals first.",
+  PAYMENT_HAS_REFUND:
+    "This payment has a refund. Stop the refund, or record that it came back, first.",
   ALREADY_REVERSED: "This payment is already reversed.",
   INVALID_STATE: "A reversed payment can't be re-allocated.",
   PERIOD_CLOSED: "That month is closed. Choose a date in an open month.",

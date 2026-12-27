@@ -61,6 +61,7 @@ export const ITEM_LABEL: Record<string, string> = {
   released_unpaid: "Goods let go and still not paid",
   not_invoiced: "Delivered and paid, not invoiced",
   cash_with_driver: "Cash still with the driver",
+  refund_late: "Refund sent, not on the statement",
 };
 
 export const TRANSFER_STATUS: Record<string, { label: string; tone: string }> = {

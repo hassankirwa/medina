@@ -377,9 +377,9 @@ impl From<BranchReconciliation> for BranchReconciliationDto {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct ReconciliationItemDto {
     /// `no_customer`, `amount_differs`, `not_on_statement`, `code_used_twice`,
-    /// `transfer_late`, `released_unpaid`, `not_invoiced` or `cash_with_driver`.
+    /// `transfer_late`, `refund_late`, `released_unpaid`, `not_invoiced` or `cash_with_driver`.
     pub kind: String,
-    /// The statement line, payment, transfer, release, order or delivery stop.
+    /// The statement line, payment, transfer, refund, release, order or delivery stop.
     pub object_id: Uuid,
     pub branch_id: Option<Uuid>,
     pub branch_name: Option<String>,

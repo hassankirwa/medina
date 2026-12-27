@@ -1589,6 +1589,27 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/customers/{customer_id}/refund-accounts": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The customer's saved numbers and accounts for refunds: in use first, then retired. */
+    get: operations["list_refund_accounts"];
+    put?: never;
+    /**
+     * Saves a number or account of the customer's. Refunds go to it once someone else checked it.
+     *     Requires `finance.refund.request`.
+     */
+    post: operations["add_refund_account"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/customers/{customer_id}/status": {
     parameters: {
       query?: never;
@@ -3308,6 +3329,252 @@ export interface paths {
      *     `finance.manage`.
      */
     post: operations["explain_reconciliation_item"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/refund-accounts/{id}/check": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Confirms a saved number or account with the customer, saying how. `finance.manage` or
+     *     `finance.approve`, never who saved it: `SELF_APPROVAL`.
+     */
+    post: operations["check_refund_account"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/refund-accounts/{id}/retire": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Stops using a number or account, with a reason. `finance.manage`, or who saved it. */
+    post: operations["retire_refund_account"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/refunds": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Refunds, newest first: finance sees every branch's, others their own branches'. */
+    get: operations["list_refunds"];
+    put?: never;
+    /**
+     * Asks for a refund of one payment's money. Only confirmed money that is not held can be
+     *     asked for; it is set aside from now on. Nothing is posted until it is sent.
+     */
+    post: operations["create_refund"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/refunds/options": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * What can be refunded to a customer: each payment or credit with money left, the unpaid
+     *     invoices it could go on instead, and the customer's saved numbers and accounts.
+     */
+    get: operations["refund_options"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/refunds/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["get_refund"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/refunds/{id}/approve": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Approves a prepared refund (`finance.approve`), or a small cash one just asked for
+     *     (`finance.refund.approve_cash` at its branch). Never who asked or prepared: `SELF_APPROVAL`.
+     */
+    post: operations["approve_refund"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/refunds/{id}/match": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Confirms the statement line that shows it leaving. Requires `finance.manage`. */
+    post: operations["match_refund_line"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/refunds/{id}/prepare": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Finance prepares it: the checked number or account it goes to, and the branch account it
+     *     leaves from. Requires `finance.manage`.
+     */
+    post: operations["prepare_refund"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/refunds/{id}/reject": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Refuses it with a reason before it is sent: the money is available again. Finance, the
+     *     director, or the head of branch for a small cash refund.
+     */
+    post: operations["reject_refund"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/refunds/{id}/return": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Records that a sent refund failed or came back: its entry is reversed and the money is the
+     *     customer's balance again. Requires `finance.manage` and a reason.
+     */
+    post: operations["return_refund"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/refunds/{id}/send": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Records that an approved refund was sent (`finance.manage`, with the M-Pesa code or bank
+     *     reference), or handed over in cash (`finance.counter` at the branch, today). Posts Dr 1100
+     *     Receivables and any charge, Cr the account, matched to the original payment.
+     */
+    post: operations["send_refund"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/refunds/{id}/unmatch": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Undoes a wrong statement match with a reason. Requires `finance.manage`. */
+    post: operations["unmatch_refund_line"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/refunds/{id}/withdraw": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Who asked takes it back, before it is sent. */
+    post: operations["withdraw_refund"];
     delete?: never;
     options?: never;
     head?: never;
@@ -7792,6 +8059,19 @@ export interface components {
       alias: string;
       reason: string;
     };
+    AddRefundAccountRequest: {
+      /** @description Bank accounts only. */
+      bank_name?: string | null;
+      /** @description The name it is registered in. */
+      holder_name: string;
+      /** @description `mpesa` or `bank`. */
+      kind: components["schemas"]["RefundMethodDto"];
+      /**
+       * @description A Kenyan mobile number, or the bank account number.
+       * @example 0712 345 678
+       */
+      number: string;
+    };
     /** @description One line of an adjustment. */
     AdjustmentLineRequest: {
       /**
@@ -8006,6 +8286,11 @@ export interface components {
     ApproveDeviceRequest: {
       /** Format: int32 */
       expected_version: number;
+    };
+    ApproveRefundRequest: {
+      /** Format: int32 */
+      expected_version: number;
+      note?: string | null;
     };
     AssignRequest: {
       /**
@@ -9328,6 +9613,15 @@ export interface components {
       label: string;
       ok: boolean;
     };
+    CheckRefundAccountRequest: {
+      /** Format: int32 */
+      expected_version: number;
+      /**
+       * @description How it was checked with the customer.
+       * @example Called the owner on the number on file
+       */
+      note: string;
+    };
     /** @description A payment checker phone. */
     CheckerDeviceDto: {
       app_version?: string | null;
@@ -9907,6 +10201,28 @@ export interface components {
       /** Format: uuid */
       site_id: string;
     };
+    CreateRefundRequest: {
+      /** @example 1500.00 */
+      amount: string;
+      /** Format: uuid */
+      customer_id: string;
+      method: components["schemas"]["RefundMethodDto"];
+      /** @description Needed when it is not sent the way the customer paid. */
+      method_reason?: string | null;
+      reason: string;
+      /**
+       * Format: uuid
+       * @description A saved number or account of the customer's; not for cash.
+       */
+      refund_account_id?: string | null;
+      /**
+       * Format: uuid
+       * @description The payment or credit to give back: `line_id` of one of the refund options.
+       */
+      source_line_id: string;
+      /** @description Needed when the customer has unpaid invoices. */
+      unpaid_reason?: string | null;
+    };
     CreateRunRequest: {
       /**
        * @description The bills to pay, each for its whole balance due; every bill due by `due_by` when left
@@ -10000,6 +10316,12 @@ export interface components {
       balance_approver_must_differ?: boolean;
       bounced_cheque: components["schemas"]["BouncedChequeRuleDto"];
       broken_promise: components["schemas"]["BrokenPromiseRuleDto"];
+      /**
+       * @description Cash refunds up to this, for one customer in a day, need only the head of branch's
+       *     approval. Null (default): every refund goes to the director.
+       * @example 2000.00
+       */
+      cash_refund_limit?: string | null;
       exempt?: components["schemas"]["ExemptCustomerDto"][];
       over_limit: components["schemas"]["OverLimitRuleDto"];
       overdue: components["schemas"]["OverdueRuleDto"];
@@ -10454,7 +10776,7 @@ export interface components {
       /** @example 2026-12-24 */
       date: string;
       document: string;
-      /** @description Of `open`, what balance holds set aside for orders. */
+      /** @description Of `open`, what is set aside for orders, or for a refund asked for. */
       held: string;
       /**
        * Format: uuid
@@ -10469,6 +10791,8 @@ export interface components {
       payment_id?: string | null;
       /** Format: uuid */
       recorded_by_id?: string | null;
+      /** @description Of `held`, the part for refunds. */
+      refunding: string;
     };
     CustomerDocumentDto: {
       /** @description The caller may remove it: they uploaded it, or they are a super administrator. */
@@ -10686,7 +11010,7 @@ export interface components {
       credits: components["schemas"]["CustomerCreditDto"][];
       /** Format: uuid */
       customer_id: string;
-      /** @description Set aside for named orders. */
+      /** @description Set aside for named orders or refunds. */
       held: string;
       /** @description Recorded, not yet confirmed. */
       waiting: string;
@@ -10796,6 +11120,8 @@ export interface components {
       recorded_by_name: string;
       /** @description The M-Pesa code, the bank's reference or the cheque number. */
       reference?: string | null;
+      /** @description Given back to the customer by refunds. */
+      refunded: string;
       reversal_entry_code?: string | null;
       /** Format: uuid */
       reversal_entry_id?: string | null;
@@ -10827,7 +11153,8 @@ export interface components {
       next_cursor?: string | null;
     };
     /** @enum {string} */
-    CustomerPaymentStatusDto: "allocated" | "part_allocated" | "on_account" | "reversed";
+    CustomerPaymentStatusDto:
+      "allocated" | "part_allocated" | "on_account" | "refunded" | "reversed";
     /**
      * @description What a customer pays for a SKU at a site on a day: their agreement price there, else the
      *     site's own list at their level, else the organization's.
@@ -13006,6 +13333,14 @@ export interface components {
     /** @enum {string} */
     MatchReasonDto:
       "reference" | "account_ref" | "code_in_details" | "phone" | "name" | "bounce" | "by_hand";
+    MatchRefundLineRequest: {
+      /** Format: int32 */
+      expected_version: number;
+      /** Format: uuid */
+      line_id: string;
+      /** Format: int32 */
+      line_version: number;
+    };
     /**
      * @description How strongly a product matched, best first; results come in this order.
      * @enum {string}
@@ -14638,6 +14973,21 @@ export interface components {
       /** Format: uuid */
       source_id: string;
       source_type: string;
+    };
+    PrepareRefundRequest: {
+      /** Format: int32 */
+      expected_version: number;
+      /**
+       * Format: uuid
+       * @description The branch account it leaves from; the branch's own of the refund's kind when not given.
+       */
+      journal_id?: string | null;
+      note?: string | null;
+      /**
+       * Format: uuid
+       * @description Another checked number or account of the same kind; the one asked for when not given.
+       */
+      refund_account_id?: string | null;
     };
     /** @description One line of the entry the bill would post (the Accounting panel). */
     PreviewLineDto: {
@@ -16585,12 +16935,12 @@ export interface components {
       explanation?: string | null;
       /**
        * @description `no_customer`, `amount_differs`, `not_on_statement`, `code_used_twice`,
-       *     `transfer_late`, `released_unpaid`, `not_invoiced` or `cash_with_driver`.
+       *     `transfer_late`, `refund_late`, `released_unpaid`, `not_invoiced` or `cash_with_driver`.
        */
       kind: string;
       /**
        * Format: uuid
-       * @description The statement line, payment, transfer, release, order or delivery stop.
+       * @description The statement line, payment, transfer, refund, release, order or delivery stop.
        */
       object_id: string;
       /** @description `amount_differs`: what Medina recorded. */
@@ -16615,6 +16965,172 @@ export interface components {
       /** Format: int64 */
       quantity: number;
     };
+    RefundAccountDto: {
+      /** Format: date-time */
+      added_at: string;
+      /** Format: uuid */
+      added_by_id: string;
+      added_by_name: string;
+      bank_name?: string | null;
+      check_note?: string | null;
+      /**
+       * Format: date-time
+       * @description Null until someone other than who saved it checked it: refunds wait for that.
+       */
+      checked_at?: string | null;
+      checked_by_name?: string | null;
+      /** @description The customer's contact with this phone number, if one has it. */
+      contact_name?: string | null;
+      /** Format: uuid */
+      customer_id: string;
+      holder_name: string;
+      /** Format: uuid */
+      id: string;
+      kind: components["schemas"]["RefundMethodDto"];
+      number: string;
+      retire_reason?: string | null;
+      /** Format: date-time */
+      retired_at?: string | null;
+      /** Format: int32 */
+      version: number;
+    };
+    RefundDto: {
+      account?: components["schemas"]["RefundAccountDto"] | null;
+      amount: string;
+      approval_note?: string | null;
+      /** Format: date-time */
+      approved_at?: string | null;
+      approved_by_name?: string | null;
+      /**
+       * Format: uuid
+       * @description Where the money was received, and leaves from.
+       */
+      branch_id: string;
+      branch_name: string;
+      charge: string;
+      close_reason?: string | null;
+      /** Format: date-time */
+      closed_at?: string | null;
+      /** @description Who refused or withdrew it. */
+      closed_by_name?: string | null;
+      /** @example RFD-2026-00001 */
+      code: string;
+      customer_code: string;
+      /** Format: uuid */
+      customer_id: string;
+      customer_name: string;
+      /** Format: uuid */
+      entry_id?: string | null;
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      journal_id?: string | null;
+      /** @description The account it leaves from. */
+      journal_name?: string | null;
+      line?: components["schemas"]["RefundStatementLineDto"] | null;
+      method: components["schemas"]["RefundMethodDto"];
+      /** @description Why it is not sent the way the customer paid. */
+      method_reason?: string | null;
+      /** Format: date-time */
+      paid_at?: string | null;
+      paid_by_name?: string | null;
+      /** Format: date */
+      paid_on?: string | null;
+      /** Format: uuid */
+      payment_id?: string | null;
+      prepare_note?: string | null;
+      /** Format: date-time */
+      prepared_at?: string | null;
+      /** Format: uuid */
+      prepared_by_id?: string | null;
+      prepared_by_name?: string | null;
+      reason: string;
+      received_by?: string | null;
+      reference?: string | null;
+      /** Format: date-time */
+      requested_at: string;
+      /** Format: uuid */
+      requested_by_id: string;
+      requested_by_name: string;
+      return_reason?: string | null;
+      /** Format: date-time */
+      returned_at?: string | null;
+      returned_by_name?: string | null;
+      /** Format: uuid */
+      reversal_entry_id?: string | null;
+      /** @description Cash within the head of branch's limit when it was asked for. */
+      small_cash: boolean;
+      /** Format: date */
+      source_date: string;
+      /** @description The receipt (RCP-...) or credit it gives back. */
+      source_document: string;
+      /** @description `mpesa`, `bank_transfer`, `cash` or `cheque`; null when the credit is not a payment. */
+      source_method?: string | null;
+      source_reference?: string | null;
+      status: components["schemas"]["RefundStatusDto"];
+      /** @description Open statement lines of its amount near its date. */
+      suggestions: components["schemas"]["RefundStatementLineDto"][];
+      /** @description What the customer owes on unpaid invoices now. */
+      unpaid_now: string;
+      /** @description Why the money does not go on the customer's unpaid invoices. */
+      unpaid_reason?: string | null;
+      /** Format: int32 */
+      version: number;
+    };
+    /**
+     * @description How the money reaches the customer.
+     * @enum {string}
+     */
+    RefundMethodDto: "mpesa" | "bank" | "cash";
+    RefundOptionsDto: {
+      accounts: components["schemas"]["RefundAccountDto"][];
+      /**
+       * @description Up to this, the head of branch approves cash refunds; null when the director approves
+       *     every one.
+       */
+      cash_limit?: string | null;
+      sources: components["schemas"]["RefundSourceDto"][];
+      /** @description Unpaid invoices the money could go on instead, oldest first. */
+      unpaid: components["schemas"]["OverdueItemDto"][];
+    };
+    RefundPage: {
+      items: components["schemas"]["RefundDto"][];
+      /** Format: uuid */
+      next_cursor?: string | null;
+    };
+    /** @description Refuses, withdraws or un-matches a refund, or stops using a saved account. */
+    RefundReasonRequest: {
+      /** Format: int32 */
+      expected_version: number;
+      reason: string;
+    };
+    /** @description Money of the customer's and what can be refunded of it. */
+    RefundSourceDto: {
+      credit: components["schemas"]["CustomerCreditDto"];
+      /** @description It was received at a branch where you may ask for refunds. */
+      may_request: boolean;
+      preferred_method?: components["schemas"]["RefundMethodDto"] | null;
+      /** @description Confirmed, not held, and really received. */
+      refundable: string;
+    };
+    /** @description A statement line that shows a refund leaving, or one of its amount that may. */
+    RefundStatementLineDto: {
+      amount: string;
+      /** Format: date */
+      date: string;
+      details?: string | null;
+      /** Format: uuid */
+      line_id: string;
+      /** Format: int32 */
+      line_version: number;
+      reference: string;
+    };
+    /**
+     * @description Where a refund stands. Its money is set aside until it is sent or stopped.
+     * @enum {string}
+     */
+    RefundStatusDto:
+      "requested" | "prepared" | "approved" | "paid" | "rejected" | "withdrawn" | "returned";
     ReleaseHoldRequest: {
       /** Format: int32 */
       expected_version: number;
@@ -16999,6 +17515,13 @@ export interface components {
     };
     ResolveUnreadRequest: {
       note?: string | null;
+    };
+    ReturnRefundRequest: {
+      /** @description `YYYY-MM-DD`: when the money came back; today when not given. */
+      day?: string | null;
+      /** Format: int32 */
+      expected_version: number;
+      reason: string;
     };
     /** @description Reverse a posting. */
     ReversalRequest: {
@@ -17626,6 +18149,21 @@ export interface components {
        *     ]
        */
       to: string[];
+    };
+    SendRefundRequest: {
+      /** @description What M-Pesa or the bank took for sending it. */
+      charge?: string | null;
+      /** @description `YYYY-MM-DD`; today when not given. Cash is always today. */
+      day?: string | null;
+      /** Format: int32 */
+      expected_version: number;
+      /** @description Cash: who took it. */
+      received_by?: string | null;
+      /**
+       * @description The M-Pesa code or bank reference; not for cash.
+       * @example TLR9KD81QX
+       */
+      reference?: string | null;
     };
     SenderDto: {
       active: boolean;
@@ -18363,7 +18901,7 @@ export interface components {
     };
     /** @enum {string} */
     StatementLineStatusDto:
-      "unmatched" | "suggested" | "matched" | "bounced" | "set_aside" | "transfer";
+      "unmatched" | "suggested" | "matched" | "bounced" | "set_aside" | "transfer" | "refund";
     StatementRunCustomerDto: {
       /** @description What they owed when the run was made (invoices less unmatched payments). */
       balance: string;
@@ -19100,7 +19638,8 @@ export interface components {
       | "payment_phone"
       | "stopped_seller"
       | "balance_hold"
-      | "quality_review";
+      | "quality_review"
+      | "refund";
     TaskVersionRequest: {
       /** Format: int32 */
       expected_version: number;
@@ -24909,6 +25448,96 @@ export interface operations {
       };
     };
   };
+  list_refund_accounts: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        customer_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RefundAccountDto"][];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  add_refund_account: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        customer_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AddRefundAccountRequest"];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RefundAccountDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description ACCOUNT_SAVED (already) or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `kind`, `number`, `bank_name` or `holder_name` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
   set_customer_status: {
     parameters: {
       query?: never;
@@ -29517,6 +30146,778 @@ export interface operations {
           "application/json": components["schemas"]["ErrorBody"];
         };
       };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  check_refund_account: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CheckRefundAccountRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RefundAccountDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT or INVALID_STATE */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `note` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  retire_refund_account: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RefundReasonRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RefundAccountDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT or INVALID_STATE */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `reason` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_refunds: {
+    parameters: {
+      query?: {
+        customer_id?: string;
+        /** @description The payment it gives back. */
+        payment_id?: string;
+        status?: components["schemas"]["RefundStatusDto"];
+        /** @description Only those not yet sent or stopped. */
+        open?: boolean;
+        /** @description 1-200, default 50. */
+        limit?: number;
+        after?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RefundPage"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  create_refund: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CreateRefundRequest"];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RefundDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description NOT_CONFIRMED, BALANCE_HELD, NOT_REFUNDABLE (more than is left), BALANCE_TAKEN or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `source_line_id`, `amount`, `reason`, `refund_account_id`, `method_reason` (not the way the customer paid) or `unpaid_reason` (unpaid invoices) */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  refund_options: {
+    parameters: {
+      query: {
+        customer_id: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RefundOptionsDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_refund: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RefundDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  approve_refund: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ApproveRefundRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RefundDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT, INVALID_STATE, ACCOUNT_NOT_CHECKED or OVER_CASH_LIMIT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `note` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  match_refund_line: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["MatchRefundLineRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RefundDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT or LINE_DOES_NOT_FIT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `line_id` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  prepare_refund: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PrepareRefundRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RefundDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT, INVALID_STATE, ACCOUNT_NOT_CHECKED or NO_BRANCH_ACCOUNT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `refund_account_id`, `journal_id` or `note` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  reject_refund: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RefundReasonRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RefundDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT or INVALID_STATE */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `reason` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  return_refund: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ReturnRefundRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RefundDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT, INVALID_STATE, REFUND_ON_STATEMENT, DAY_CLOSED or PERIOD_CLOSED */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `day` or `reason` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  send_refund: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SendRefundRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RefundDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT, INVALID_STATE, REFERENCE_USED, ACCOUNT_NOT_CHECKED, DAY_CLOSED or PERIOD_CLOSED */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `reference`, `day`, `charge` or `received_by` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  unmatch_refund_line: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RefundReasonRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RefundDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT or INVALID_STATE */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `reason` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  withdraw_refund: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RefundReasonRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RefundDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT or INVALID_STATE */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `reason` */
       422: {
         headers: {
           [name: string]: unknown;

@@ -99,11 +99,13 @@ async fn cash_in(conn: &mut PgConnection, branch: Uuid, day: Date) -> AppResult<
          SELECT COALESCE(sum(n) FILTER (WHERE d < $2), 0)::text AS opening,
            COALESCE(sum(n) FILTER (WHERE d = $2 AND source = 'customer_payment' AND NOT reversal), 0)::text
              AS received,
-           COALESCE(-sum(n) FILTER (WHERE d = $2 AND source = 'customer_payment' AND reversal), 0)::text
+           COALESCE(-sum(n) FILTER (WHERE d = $2 AND (source = 'customer_refund'
+                                    OR (source = 'customer_payment' AND reversal))), 0)::text
              AS returned,
            COALESCE(-sum(n) FILTER (WHERE d = $2 AND source = 'money_transfer'), 0)::text AS banked,
            COALESCE(sum(n) FILTER (WHERE d = $2
-                                   AND source NOT IN ('customer_payment', 'money_transfer')), 0)::text
+                                   AND source NOT IN ('customer_payment', 'customer_refund',
+                                                    'money_transfer')), 0)::text
              AS other
          FROM moved",
     )
@@ -450,6 +452,15 @@ fn items_sql() -> String {
                   NULL
            FROM money_transfers t
            WHERE t.organization_id = $1 AND t.status = 'in_transit' AND t.sent_on <= LEAST($2, $4)
+           UNION ALL
+           SELECT 'refund_late', r.id, r.branch_id, r.paid_on, r.amount, NULL,
+                  'RFD-' || r.year || '-' || lpad(r.number::text, greatest(5, length(r.number::text)), '0'),
+                  c.name
+           FROM customer_refunds r JOIN customers c ON c.id = r.customer_id, start
+           WHERE r.organization_id = $1 AND r.status = 'paid' AND r.method <> 'cash'
+             AND r.paid_on >= start.d AND r.paid_on <= LEAST($2, $3)
+             AND NOT EXISTS (SELECT 1 FROM customer_refund_lines x
+                             WHERE x.refund_id = r.id AND x.undone_at IS NULL)
            UNION ALL
            SELECT 'released_unpaid', x.id, x.site_id, x.d, x.due + x.owed, NULL,
                   'SO-' || lpad(x.number::text, greatest(5, length(x.number::text)), '0'), x.customer

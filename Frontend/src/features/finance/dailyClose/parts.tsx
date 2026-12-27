@@ -26,10 +26,18 @@ export function Badge({
   );
 }
 
-export function Problem({ error, shown = [] }: { error: ApiError | null; shown?: string[] }) {
+export function Problem({
+  error,
+  shown = [],
+  friendly = DAY_ERROR,
+}: {
+  error: ApiError | null;
+  shown?: string[];
+  friendly?: Record<string, string>;
+}) {
   const { fields, invalid } = useProblems(error);
   if (!error || (invalid && Object.keys(fields).every((f) => shown.includes(f)))) return null;
-  return <ErrorNotice error={error} friendly={DAY_ERROR} />;
+  return <ErrorNotice error={error} friendly={friendly} />;
 }
 
 export function Area({
@@ -67,6 +75,8 @@ export function ReasonDialog({
   description,
   action,
   label = "Reason",
+  field = "reason",
+  friendly,
   pending,
   error,
   onSave,
@@ -77,6 +87,9 @@ export function ReasonDialog({
   description?: string;
   action: string;
   label?: string;
+  /** The API's name for what is typed. */
+  field?: string;
+  friendly?: Record<string, string>;
   pending: boolean;
   error: ApiError | null;
   onSave: (reason: string) => void;
@@ -100,10 +113,10 @@ export function ReasonDialog({
           label={label}
           value={reason}
           onChange={setReason}
-          error={fields.reason}
+          error={fields[field]}
           hint="Up to 500 characters"
         />
-        <Problem error={error} shown={["reason"]} />
+        <Problem error={error} shown={[field]} friendly={friendly} />
         <div className="flex flex-wrap justify-end gap-2">
           <button type="button" className="btn btn-ghost" onClick={onClose}>
             Cancel

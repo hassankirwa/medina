@@ -41,6 +41,7 @@ export function period(
 export const KIND_LABEL: Record<string, string> = {
   invoice: "Invoice",
   payment: "Payment",
+  refund: "Refund",
   reversal: "Reversal",
   other: "Entry",
 };

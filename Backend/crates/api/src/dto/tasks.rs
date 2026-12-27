@@ -72,6 +72,9 @@ pub enum TaskTypeDto {
     /// `customers.balance.override`). The id is the hold's.
     BalanceHold,
     QualityReview,
+    /// A refund to a customer: `collection` is the step it waits for (`prepare`, `approve`,
+    /// `small_cash`, `send` or `hand_over`).
+    Refund,
 }
 
 impl From<TaskType> for TaskTypeDto {
@@ -101,6 +104,7 @@ impl From<TaskType> for TaskTypeDto {
             TaskType::StoppedSeller => Self::StoppedSeller,
             TaskType::BalanceHold => Self::BalanceHold,
             TaskType::QualityReview => Self::QualityReview,
+            TaskType::Refund => Self::Refund,
         }
     }
 }
@@ -132,6 +136,7 @@ impl From<TaskTypeDto> for TaskType {
             TaskTypeDto::StoppedSeller => Self::StoppedSeller,
             TaskTypeDto::BalanceHold => Self::BalanceHold,
             TaskTypeDto::QualityReview => Self::QualityReview,
+            TaskTypeDto::Refund => Self::Refund,
         }
     }
 }

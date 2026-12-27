@@ -339,8 +339,12 @@ pub struct CreditLine {
     pub recorded_by: Option<UserId>,
     /// What is left of it on account.
     pub open: Money,
-    /// Of `open`, what live balance holds set aside for orders (F3).
+    /// Of `open`, what is set aside: for orders by live balance holds (F3), or for a refund
+    /// asked for and not yet sent (F6).
     pub held: Money,
+    /// Of `held`, the part for refunds.
+    #[serde(default)]
+    pub refunding: Money,
     pub confirmation: Confirmation,
     pub checked_by_name: Option<String>,
 }
@@ -349,7 +353,7 @@ pub struct CreditLine {
 pub struct CustomerMoney {
     pub customer_id: CustomerId,
     pub available: Money,
-    /// Set aside for named orders by live balance holds (F3).
+    /// Set aside for named orders (F3) or refunds asked for (F6).
     pub held: Money,
     pub waiting: Money,
     pub credits: Vec<CreditLine>,

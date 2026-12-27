@@ -76,6 +76,8 @@ import { isAdjustmentStatus } from "./features/finance/close/close";
 import type { InvoicesSearch } from "./features/finance/invoices/InvoicesPage";
 import type { ReadySearch } from "./features/finance/invoices/ReadyToInvoicePage";
 import { isCreditStatus, isInvoiceStatus } from "./features/finance/invoices/invoices";
+import { isRefundStatus } from "./features/finance/refunds/api";
+import type { RefundsSearch } from "./features/finance/refunds/RefundsPage";
 import { isMethod, isPaymentStatus } from "./features/finance/receipts/payments";
 import type { CustomersSearch } from "./features/customers/CustomersPage";
 import type { CustomerImportSearch } from "./features/customers/CustomerImportPage";
@@ -1839,6 +1841,50 @@ const financeReconciliation = createRoute({
   },
 });
 
+const financeRefunds = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/refunds",
+  validateSearch: (s: Record<string, unknown>): RefundsSearch => ({
+    show: s.show === "all" || isRefundStatus(s.show) ? s.show : undefined,
+    after: str(s.after),
+  }),
+  component: function FinanceRefundsRoute() {
+    return (
+      <Loading>
+        <FinanceLazy.RefundsPage {...financeRefunds.useSearch()} />
+      </Loading>
+    );
+  },
+});
+
+const financeNewRefund = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/refunds/new",
+  validateSearch: (s: Record<string, unknown>): { customer?: string; line?: string } => ({
+    customer: str(s.customer),
+    line: str(s.line),
+  }),
+  component: function FinanceNewRefundRoute() {
+    return (
+      <Loading>
+        <FinanceLazy.NewRefundPage {...financeNewRefund.useSearch()} />
+      </Loading>
+    );
+  },
+});
+
+const financeRefund = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/refunds/$refundId",
+  component: function FinanceRefundRoute() {
+    return (
+      <Loading>
+        <FinanceLazy.RefundPage id={financeRefund.useParams().refundId} />
+      </Loading>
+    );
+  },
+});
+
 const financeCreditControl = createRoute({
   getParentRoute: () => app,
   path: "/finance/settings/credit-control",
@@ -2549,6 +2595,9 @@ const routeTree = root.addChildren([
     financeDay,
     financeCloseDay,
     financeReconciliation,
+    financeRefunds,
+    financeNewRefund,
+    financeRefund,
     creditProfile,
     collections,
     writeOffs,

@@ -98,7 +98,8 @@ pub fn month_label(month: Date) -> String {
 pub struct CheckItem {
     /// `month_ended`, `earlier_closed`, `balanced`, `no_drafts`, `statement_lines`,
     /// `deliveries_invoiced`, `credit_notes_posted`, `write_offs_decided`, `vat_relief_decided`,
-    /// `branch_days_closed`, `items_explained`, `statement_balances` (blocking);
+    /// `branch_days_closed`, `items_explained`, `statement_balances`, `refunds_settled`
+    /// (blocking);
     /// `transfers_in_transit`, `written_off`, `stock_counts`, `stock_valuation`.
     pub key: &'static str,
     pub label: String,
@@ -230,6 +231,19 @@ pub fn checklist(month: Date, today: Date, f: &MonthFigures) -> Vec<CheckItem> {
                     f.statement_balances_open,
                     "account's closing balance to enter or explain",
                     "accounts' closing balances to enter or explain",
+                )
+            }),
+        ),
+        item(
+            "refunds_settled",
+            "Every refund asked for is sent or stopped",
+            f.refunds_open == 0,
+            true,
+            (f.refunds_open > 0).then(|| {
+                counted(
+                    f.refunds_open,
+                    "refund to send or stop",
+                    "refunds to send or stop",
                 )
             }),
         ),

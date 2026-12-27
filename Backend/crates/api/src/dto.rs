@@ -38,6 +38,7 @@ pub mod put_away;
 pub mod receivables;
 pub mod receiving;
 pub mod receiving_qa;
+pub mod refunds;
 pub mod sales_orders;
 pub mod scanning;
 pub mod search;

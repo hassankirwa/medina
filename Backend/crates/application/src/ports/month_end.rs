@@ -129,6 +129,8 @@ pub struct MonthFigures {
     /// Branch till and Gulf accounts not agreed with their statement's closing balance
     /// (blocking; finance F5).
     pub statement_balances_open: i64,
+    /// Refunds asked for by the month's end, neither sent nor stopped (blocking; finance F6).
+    pub refunds_open: i64,
     /// The earliest earlier month with entries that is not closed.
     pub earlier_open: Option<Date>,
     /// The latest later month that is closed.

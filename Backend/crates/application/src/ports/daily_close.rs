@@ -133,7 +133,7 @@ pub struct Explanation {
 /// Something a person must look at.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OpenItem {
-    /// `no_customer`, `amount_differs`, `not_on_statement`, `code_used_twice`, `transfer_late`,
+    /// `no_customer`, `amount_differs`, `not_on_statement`, `code_used_twice`, `transfer_late`, `refund_late`,
     /// `released_unpaid`, `not_invoiced` or `cash_with_driver`.
     pub kind: String,
     pub object_id: Uuid,

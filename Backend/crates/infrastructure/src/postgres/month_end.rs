@@ -163,6 +163,10 @@ async fn figures_in(
              WHERE w.organization_id = $1 AND w.status = 'requested'
                AND (w.requested_at AT TIME ZONE 'Africa/Nairobi')::date < m.stop)
              AS write_offs_waiting,
+           (SELECT count(*) FROM customer_refunds r, m
+             WHERE r.organization_id = $1 AND r.status IN ('requested', 'prepared', 'approved')
+               AND (r.requested_at AT TIME ZONE 'Africa/Nairobi')::date < m.stop)
+             AS refunds_open,
            (SELECT count(*) FROM vat_relief_claims v, m
              WHERE v.organization_id = $1 AND v.status = 'requested'
                AND (v.requested_at AT TIME ZONE 'Africa/Nairobi')::date < m.stop)
@@ -209,6 +213,7 @@ async fn figures_in(
         branch_days_open: closing.days_open,
         items_unexplained: closing.items_unexplained,
         statement_balances_open: closing.balances_open,
+        refunds_open: r.try_get("refunds_open").map_err(db)?,
         entries: r.try_get("entries").map_err(db)?,
         debits: decimal_of(&r, "debits")?,
         credits: decimal_of(&r, "credits")?,

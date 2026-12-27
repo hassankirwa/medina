@@ -53,5 +53,8 @@ Samples (every name, number and code made up):
    or at least six characters of it inside the details) and its exact amount → status
    `transfer`, never a payment (ADR 0023). For a transfer out, the amount includes its charge. A
    line with only the same amount is suggested on the transfer; finance confirms it.
-6. Anything else stays unmatched: finance matches it to a customer by hand or sets it aside
+6. A money-out line carrying a sent refund's M-Pesa code or bank reference and its exact amount,
+   with or without the charge → status `refund` (ADR 0024). A line with only the same amount is
+   suggested on the refund; finance confirms it.
+7. Anything else stays unmatched: finance matches it to a customer by hand or sets it aside
    (charges) with a reason.

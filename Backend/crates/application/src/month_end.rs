@@ -97,8 +97,8 @@ pub fn month_label(month: Date) -> String {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CheckItem {
     /// `month_ended`, `earlier_closed`, `balanced`, `no_drafts`, `statement_lines`,
-    /// `deliveries_invoiced`, `credit_notes_posted`, `write_offs_decided`, `vat_relief_decided`
-    /// (blocking);
+    /// `deliveries_invoiced`, `credit_notes_posted`, `write_offs_decided`, `vat_relief_decided`,
+    /// `branch_days_closed`, `items_explained`, `statement_balances` (blocking);
     /// `transfers_in_transit`, `written_off`, `stock_counts`, `stock_valuation`.
     pub key: &'static str,
     pub label: String,
@@ -106,6 +106,10 @@ pub struct CheckItem {
     /// A failing blocking item stops the close; the others are listed.
     pub blocking: bool,
     pub detail: Option<String>,
+}
+
+fn counted(n: i64, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
 }
 
 /// The close checklist of a month, in the order it is shown.
@@ -187,6 +191,45 @@ pub fn checklist(month: Date, today: Date, f: &MonthFigures) -> Vec<CheckItem> {
                     } else {
                         "lines"
                     }
+                )
+            }),
+        ),
+        item(
+            "branch_days_closed",
+            "Every branch closed every day it traded",
+            f.branch_days_open == 0,
+            true,
+            (f.branch_days_open > 0).then(|| {
+                counted(
+                    f.branch_days_open,
+                    "branch day to close",
+                    "branch days to close",
+                )
+            }),
+        ),
+        item(
+            "items_explained",
+            "Every reconciliation item settled or explained",
+            f.items_unexplained == 0,
+            true,
+            (f.items_unexplained > 0).then(|| {
+                counted(
+                    f.items_unexplained,
+                    "item on Daily reconciliation to settle or explain",
+                    "items on Daily reconciliation to settle or explain",
+                )
+            }),
+        ),
+        item(
+            "statement_balances",
+            "Each till and Gulf account agrees with its statement",
+            f.statement_balances_open == 0,
+            true,
+            (f.statement_balances_open > 0).then(|| {
+                counted(
+                    f.statement_balances_open,
+                    "account's closing balance to enter or explain",
+                    "accounts' closing balances to enter or explain",
                 )
             }),
         ),

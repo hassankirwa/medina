@@ -97,6 +97,11 @@ const ORG_SETTINGS: { key: string; label: string; hint?: string; readOnly?: bool
     hint: "true or false; when true, a product without one can't be invoiced",
   },
   {
+    key: "daily_close.start_date",
+    label: "Branches close every day from",
+    hint: "YYYY-MM-DD; days before it are not asked for",
+  },
+  {
     key: "payments.alert_repeat_minutes",
     label: "Remind about a waiting payment after (minutes)",
     hint: "1-60",

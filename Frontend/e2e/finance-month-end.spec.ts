@@ -113,7 +113,7 @@ test("a set-aside M-Pesa charge starts an adjustment", async ({ page }) => {
   await signInAs(page, "Joyce Otieno", "/finance");
   await page
     .getByRole("navigation", { name: "Finance sections" })
-    .getByRole("link", { name: "Payments" })
+    .getByRole("link", { name: "Payments", exact: true })
     .click();
   await page
     .getByRole("navigation", { name: "Payments" })

@@ -81,6 +81,7 @@ const branchHead = [
   "customers.payment.confirm",
   "customers.hold",
   "finance.counter",
+  "finance.till.close",
   "finance.payment_accounts.manage",
   "customers.manage",
   "customers.read",

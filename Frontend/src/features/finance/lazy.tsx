@@ -154,3 +154,11 @@ export const FinanceDayPage = lazy(() =>
 export const VatClassesPage = lazy(() =>
   import("./vatClasses/VatClassesPage").then((m) => ({ default: m.VatClassesPage })),
 );
+
+// Daily closing and reconciliation (plan `finance-revision` F5).
+export const CloseDayPage = lazy(() =>
+  import("./dailyClose/CloseDayPage").then((m) => ({ default: m.CloseDayPage })),
+);
+export const ReconciliationPage = lazy(() =>
+  import("./dailyClose/ReconciliationPage").then((m) => ({ default: m.ReconciliationPage })),
+);

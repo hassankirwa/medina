@@ -36,6 +36,7 @@ const DEFAULTS: Record<string, string> = {
   "records.retention_years_sales": "5",
   "layout.confirmed": "false",
   "vat.classes_required": "false",
+  "daily_close.start_date": "2026-12-01",
   "payments.alert_repeat_minutes": "2",
   "payments.escalate_minutes": "5",
 };

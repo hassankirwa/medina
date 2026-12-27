@@ -61,6 +61,10 @@ pub(crate) fn refused(e: sqlx::Error, what: &'static str) -> AppError {
                 code: "PERIOD_CLOSED",
                 message,
             },
+            "finance_cash_day_closed" => AppError::Precondition {
+                code: "DAY_CLOSED",
+                message,
+            },
             "finance_entries_rules" => AppError::Precondition {
                 code: "ENTRY_RULES",
                 message,

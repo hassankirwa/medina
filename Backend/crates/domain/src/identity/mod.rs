@@ -88,6 +88,7 @@ permissions! {
     FinanceApprove => ("finance.approve", Organization),
     FinanceCounter => ("finance.counter", Branch),
     FinancePaymentAccountsManage => ("finance.payment_accounts.manage", Branch),
+    FinanceTillClose => ("finance.till.close", Branch),
     FinanceCollections => ("finance.collections", Organization),
     FinanceCreditNoteRaise => ("finance.credit_note.raise", Branch),
     PriceQuote => ("pricing.quote", Branch),

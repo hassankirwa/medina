@@ -204,7 +204,11 @@ async fn figures_in(
     .fetch_one(&mut *conn)
     .await
     .map_err(db)?;
+    let closing = super::daily_close::closing_figures_in(conn, organization, month).await?;
     Ok(MonthFigures {
+        branch_days_open: closing.days_open,
+        items_unexplained: closing.items_unexplained,
+        statement_balances_open: closing.balances_open,
         entries: r.try_get("entries").map_err(db)?,
         debits: decimal_of(&r, "debits")?,
         credits: decimal_of(&r, "credits")?,

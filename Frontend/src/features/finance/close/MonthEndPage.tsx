@@ -19,6 +19,7 @@ import { useCurrentMe } from "../../me/MeContext";
 import { formatDateTime } from "../../products/labels";
 import { Loading } from "../../products/ProductsShell";
 import { amount, monthLabel } from "../finance";
+import { StatementBalances } from "../dailyClose/StatementBalances";
 import { FinanceShell } from "../FinanceShell";
 import { Pill } from "../payables/Pill";
 import {
@@ -153,6 +154,7 @@ function MonthPanel({ view }: { view: PeriodView }) {
           ))}
         </ul>
       </div>
+      <StatementBalances month={p.month} manage={access.manage} />
       {steps.length > 0 && (
         <div className="flex flex-col gap-2">
           {steps.includes("request-close") && failing.length > 0 && (

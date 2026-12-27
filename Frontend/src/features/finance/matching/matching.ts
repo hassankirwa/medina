@@ -11,15 +11,23 @@ import type {
   StatementSource,
 } from "./matchingApi";
 
-export type Queue = "suggested" | "unmatched" | "matched" | "set_aside" | "bounced";
+export type Queue = "suggested" | "unmatched" | "matched" | "transfer" | "set_aside" | "bounced";
 
 /** The queues in the order people work them: what needs a decision first. */
-export const QUEUES: Queue[] = ["suggested", "unmatched", "matched", "set_aside", "bounced"];
+export const QUEUES: Queue[] = [
+  "suggested",
+  "unmatched",
+  "matched",
+  "transfer",
+  "set_aside",
+  "bounced",
+];
 
 export const QUEUE_LABEL: Record<Queue, string> = {
   suggested: "Suggested",
   unmatched: "Unmatched",
   matched: "Matched",
+  transfer: "Between our accounts",
   set_aside: "Set aside",
   bounced: "Bounced",
 };
@@ -28,6 +36,7 @@ export const STATUS_TONE: Record<LineStatus, string> = {
   suggested: "bg-warning-50 text-warning",
   unmatched: "bg-danger-50 text-danger",
   matched: "bg-success-50 text-success",
+  transfer: "bg-success-50 text-success",
   set_aside: "bg-surface text-ink-subtle",
   bounced: "bg-danger-50 text-danger",
 };

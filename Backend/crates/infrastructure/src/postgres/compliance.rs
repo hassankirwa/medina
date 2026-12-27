@@ -86,6 +86,7 @@ macro_rules! org_select {
         c.picking_round_up_percent::text AS round_up, c.records_retention_years_narcotics,
         c.records_retention_years_stock, c.records_retention_years_sales, c.layout_confirmed, c.vat_classes_required,
         c.payments_alert_repeat_minutes, c.payments_escalate_minutes,
+        daily_close_start(c.organization_id) AS daily_close_from,
         c.version, u.display_name AS updated_by_name, c.updated_at
     FROM organization_compliance c LEFT JOIN users u ON u.id = c.updated_by
     WHERE c.organization_id = $1"
@@ -120,6 +121,7 @@ fn org_row(r: &PgRow) -> AppResult<OrgComplianceRecord> {
         vat_classes_required: r.try_get("vat_classes_required").map_err(db)?,
         payments_alert_repeat_minutes: r.try_get("payments_alert_repeat_minutes").map_err(db)?,
         payments_escalate_minutes: r.try_get("payments_escalate_minutes").map_err(db)?,
+        daily_close_from: r.try_get("daily_close_from").map_err(db)?,
     };
     Ok(OrgComplianceRecord {
         settings,
@@ -444,7 +446,8 @@ impl ComplianceStore for PgDirectory {
                 picking_round_up_percent = $17::numeric, records_retention_years_narcotics = $18,
                 records_retention_years_stock = $19, records_retention_years_sales = $20,
                 layout_confirmed = $21, vat_classes_required = $23,
-                payments_alert_repeat_minutes = $24, payments_escalate_minutes = $25, version = version + 1,
+                payments_alert_repeat_minutes = $24, payments_escalate_minutes = $25,
+                daily_close_from = $26, version = version + 1,
                 updated_by = $22, updated_at = now()
              WHERE organization_id = $1",
         )
@@ -473,6 +476,7 @@ impl ComplianceStore for PgDirectory {
         .bind(new.vat_classes_required)
         .bind(new.payments_alert_repeat_minutes)
         .bind(new.payments_escalate_minutes)
+        .bind(new.daily_close_from)
         .execute(&mut *tx)
         .await
         .map_err(compliance_db)?;

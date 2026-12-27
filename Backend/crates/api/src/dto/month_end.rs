@@ -121,6 +121,12 @@ pub struct MonthFiguresDto {
     pub deliveries_waiting_for_order: i64,
     /// Credit notes raised in the month neither posted nor cancelled.
     pub credit_notes_not_posted: i64,
+    /// Trading days of the month the branches have not closed.
+    pub branch_days_open: i64,
+    /// Reconciliation items of the month nobody explained.
+    pub items_unexplained: i64,
+    /// Branch accounts not agreed with their statement's closing balance.
+    pub statement_balances_open: i64,
     /// `YYYY-MM`: the earliest earlier month with entries that is not closed.
     pub earlier_open: Option<String>,
     /// `YYYY-MM`: the latest later month that is closed.
@@ -141,6 +147,9 @@ impl From<MonthFigures> for MonthFiguresDto {
             deliveries_not_invoiced: f.deliveries_not_invoiced,
             deliveries_waiting_for_order: f.deliveries_waiting_for_order,
             credit_notes_not_posted: f.credit_notes_not_posted,
+            branch_days_open: f.branch_days_open,
+            items_unexplained: f.items_unexplained,
+            statement_balances_open: f.statement_balances_open,
             earlier_open: f.earlier_open.map(month),
             later_closed: f.later_closed.map(month),
         }
@@ -150,7 +159,8 @@ impl From<MonthFigures> for MonthFiguresDto {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct CheckItemDto {
     /// `month_ended`, `earlier_closed`, `balanced`, `no_drafts`, `statement_lines`,
-    /// `deliveries_invoiced`, `credit_notes_posted`, `write_offs_decided`, `vat_relief_decided` (blocking);
+    /// `deliveries_invoiced`, `credit_notes_posted`, `write_offs_decided`, `vat_relief_decided`,
+    /// `branch_days_closed`, `items_explained`, `statement_balances` (blocking);
     /// `transfers_in_transit`, `written_off`, `stock_counts`,
     /// `stock_valuation` (for information).
     pub key: String,

@@ -49,5 +49,9 @@ Samples (every name, number and code made up):
    details → suggested; finance confirms it.
 4. A money-out bank line naming a cheque (`CHQ 004512 …`) that matches a cheque payment →
    suggested as bounced; confirming reverses the payment.
-5. Anything else stays unmatched: finance matches it to a customer by hand or sets it aside
-   (charges, transfers) with a reason.
+5. A line carrying the reference of a recorded transfer between Medina's own accounts (exactly,
+   or at least six characters of it inside the details) and its exact amount → status
+   `transfer`, never a payment (ADR 0023). For a transfer out, the amount includes its charge. A
+   line with only the same amount is suggested on the transfer; finance confirms it.
+6. Anything else stays unmatched: finance matches it to a customer by hand or sets it aside
+   (charges) with a reason.

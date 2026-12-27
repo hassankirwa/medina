@@ -23,6 +23,8 @@ pub enum LineStatus {
     Bounced,
     /// Not a customer's money (a charge, a transfer), with a reason.
     SetAside,
+    /// One side of a transfer between Medina's own accounts (finance F5).
+    Transfer,
 }
 
 impl LineStatus {
@@ -33,6 +35,7 @@ impl LineStatus {
             Self::Matched => "matched",
             Self::Bounced => "bounced",
             Self::SetAside => "set_aside",
+            Self::Transfer => "transfer",
         }
     }
 
@@ -43,6 +46,7 @@ impl LineStatus {
             "matched" => Self::Matched,
             "bounced" => Self::Bounced,
             "set_aside" => Self::SetAside,
+            "transfer" => Self::Transfer,
             _ => return None,
         })
     }

@@ -1806,6 +1806,39 @@ const financeDay = createRoute({
   },
 });
 
+const isoDay = (v: unknown) =>
+  typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined;
+
+const financeCloseDay = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/close-day",
+  validateSearch: (s: Record<string, unknown>): { branch?: string; day?: string } => ({
+    branch: typeof s.branch === "string" ? s.branch : undefined,
+    day: isoDay(s.day),
+  }),
+  component: function FinanceCloseDayRoute() {
+    const search = financeCloseDay.useSearch();
+    return (
+      <Loading>
+        <FinanceLazy.CloseDayPage branch={search.branch} day={search.day} />
+      </Loading>
+    );
+  },
+});
+
+const financeReconciliation = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/reconciliation",
+  validateSearch: (s: Record<string, unknown>): { day?: string } => ({ day: isoDay(s.day) }),
+  component: function FinanceReconciliationRoute() {
+    return (
+      <Loading>
+        <FinanceLazy.ReconciliationPage day={financeReconciliation.useSearch().day} />
+      </Loading>
+    );
+  },
+});
+
 const financeCreditControl = createRoute({
   getParentRoute: () => app,
   path: "/finance/settings/credit-control",
@@ -2514,6 +2547,8 @@ const routeTree = root.addChildren([
     financeVatClasses,
     waitingPayments,
     financeDay,
+    financeCloseDay,
+    financeReconciliation,
     creditProfile,
     collections,
     writeOffs,

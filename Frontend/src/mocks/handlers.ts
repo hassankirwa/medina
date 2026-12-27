@@ -12,6 +12,7 @@ import { paymentAccountHandlers, resetPaymentAccounts } from "./paymentAccounts"
 import { paymentCheckerHandlers, resetPaymentChecker } from "./paymentChecker";
 import { balanceHoldHandlers, resetBalanceHolds } from "./balanceHolds";
 import { resetTakePayment, takePaymentHandlers } from "./takePayment";
+import { dailyCloseHandlers, resetDailyClose } from "./dailyClose";
 import { resetVatClasses, vatClassHandlers } from "./vatClasses";
 import {
   customerCreditHandlers,
@@ -57,6 +58,7 @@ export function resetMockState(): void {
   resetPaymentChecker();
   resetBalanceHolds();
   resetTakePayment();
+  resetDailyClose();
   resetVatClasses();
   resetLocations();
   resetScanning();
@@ -152,6 +154,7 @@ export const handlers = [
   ...balanceHoldHandlers,
   // Before the warehouse's and dispatch's: /delivery-runs/:id/cash and /driver-link.
   ...takePaymentHandlers,
+  ...dailyCloseHandlers,
   ...vatClassHandlers,
   ...paymentAccountHandlers,
   ...locationHandlers,

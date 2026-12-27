@@ -36,7 +36,7 @@ async function openPayments(page: Page) {
   await signInAs(page, "Joyce Otieno", "/finance");
   await page
     .getByRole("navigation", { name: "Finance sections" })
-    .getByRole("link", { name: "Payments" })
+    .getByRole("link", { name: "Payments", exact: true })
     .click();
 }
 

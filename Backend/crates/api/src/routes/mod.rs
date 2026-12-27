@@ -12,6 +12,7 @@ pub mod customer_hub;
 pub mod customer_imports;
 pub mod customer_payments;
 pub mod customers;
+pub mod daily_close;
 pub mod delivery_runs;
 pub mod finance;
 pub mod finance_settings;

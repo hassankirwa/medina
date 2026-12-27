@@ -5,6 +5,7 @@
 use std::str::FromStr;
 
 use rust_decimal::Decimal;
+use time::Date;
 
 use crate::catalogue::catalogue_enum;
 use crate::gs1::{CompanyPrefix, DEMO_PREFIX, Gln};
@@ -104,6 +105,7 @@ catalogue_enum!(
         VatClassesRequired => "vat.classes_required",
         PaymentsAlertRepeatMinutes => "payments.alert_repeat_minutes",
         PaymentsEscalateMinutes => "payments.escalate_minutes",
+        DailyCloseStartDate => "daily_close.start_date",
     }
 );
 
@@ -140,6 +142,9 @@ pub struct OrgCompliance {
     pub payments_alert_repeat_minutes: i16,
     /// ... and reaches the head of branch after this many (accountant default 5).
     pub payments_escalate_minutes: i16,
+    /// Branch days, payments and statements are reconciled from this date
+    /// (plan `finance-revision` section 7).
+    pub daily_close_from: Date,
 }
 
 fn small(field: &str, raw: &str, min: i16, max: i16) -> Result<i16, SettingsError> {
@@ -156,6 +161,19 @@ fn flag(field: &str, raw: &str) -> Result<bool, SettingsError> {
         "false" => Ok(false),
         _ => Err(invalid(field, "must be true or false")),
     }
+}
+
+/// A calendar day such as `2027-01-04`.
+fn day(field: &str, raw: &str) -> Result<Date, SettingsError> {
+    let parts: Vec<&str> = raw.trim().split('-').collect();
+    let parsed = match parts[..] {
+        [y, m, d] if y.len() == 4 => (|| {
+            let month = time::Month::try_from(m.parse::<u8>().ok()?).ok()?;
+            Date::from_calendar_date(y.parse().ok()?, month, d.parse().ok()?).ok()
+        })(),
+        _ => None,
+    };
+    parsed.ok_or_else(|| invalid(field, "must be a date such as 2027-01-04"))
 }
 
 /// A plain decimal with at most `places` places, `min..=max`.
@@ -252,6 +270,7 @@ impl OrgCompliance {
             K::VatClassesRequired => self.vat_classes_required.to_string(),
             K::PaymentsAlertRepeatMinutes => self.payments_alert_repeat_minutes.to_string(),
             K::PaymentsEscalateMinutes => self.payments_escalate_minutes.to_string(),
+            K::DailyCloseStartDate => self.daily_close_from.to_string(),
         }
     }
 
@@ -296,6 +315,7 @@ impl OrgCompliance {
                 self.payments_alert_repeat_minutes = small(f, raw, 1, 60)?
             }
             K::PaymentsEscalateMinutes => self.payments_escalate_minutes = small(f, raw, 1, 240)?,
+            K::DailyCloseStartDate => self.daily_close_from = day(f, raw)?,
         }
         Ok(())
     }
@@ -727,6 +747,7 @@ mod tests {
             vat_classes_required: false,
             payments_alert_repeat_minutes: 2,
             payments_escalate_minutes: 5,
+            daily_close_from: time::macros::date!(2026 - 12 - 27),
         }
     }
 

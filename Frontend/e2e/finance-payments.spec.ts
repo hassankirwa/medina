@@ -34,7 +34,7 @@ test("finance records an M-Pesa payment, oldest invoice first, and is warned of 
   await signInAs(page, "Joyce Otieno", "/finance");
   await page
     .getByRole("navigation", { name: "Finance sections" })
-    .getByRole("link", { name: "Payments" })
+    .getByRole("link", { name: "Payments", exact: true })
     .click();
   await expect(heading(page, "Payments")).toBeVisible();
   const list = main(page).getByRole("table", { name: /Payments, newest first/ });
@@ -98,7 +98,7 @@ test("finance settles an invoice with a payment and a withholding certificate, t
   await signInAs(page, "Joyce Otieno", "/finance");
   await page
     .getByRole("navigation", { name: "Finance sections" })
-    .getByRole("link", { name: "Payments" })
+    .getByRole("link", { name: "Payments", exact: true })
     .click();
   await sections(page).getByRole("link", { name: "Record payment" }).click();
   await chooseCustomer(page, "Uhuru", /Uhuru Clinic/);
@@ -140,7 +140,7 @@ test("finance says why a cheque is reversed: bounced or entered in error", async
   await signInAs(page, "Joyce Otieno", "/finance");
   await page
     .getByRole("navigation", { name: "Finance sections" })
-    .getByRole("link", { name: "Payments" })
+    .getByRole("link", { name: "Payments", exact: true })
     .click();
   await sections(page).getByRole("link", { name: "Record payment" }).click();
   await chooseCustomer(page, "Uhuru", /Uhuru Clinic/);
@@ -169,7 +169,7 @@ test("finance re-allocates a payment to the invoices the customer names", async 
   await signInAs(page, "Joyce Otieno", "/finance");
   await page
     .getByRole("navigation", { name: "Finance sections" })
-    .getByRole("link", { name: "Payments" })
+    .getByRole("link", { name: "Payments", exact: true })
     .click();
   await main(page).getByRole("link", { name: "RCP-2026-00002" }).click();
   const drawer = page.getByRole("dialog", { name: /RCP-2026-00002/ });
@@ -248,7 +248,7 @@ test("finance applies an approved opening file and pays the invoice it brought i
   await signInAs(page, "Joyce Otieno", "/finance");
   await page
     .getByRole("navigation", { name: "Finance sections" })
-    .getByRole("link", { name: "Payments" })
+    .getByRole("link", { name: "Payments", exact: true })
     .click();
   await sections(page).getByRole("link", { name: "Opening invoices" }).click();
   await expect(heading(page, "Opening invoices")).toBeVisible();

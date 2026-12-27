@@ -35,8 +35,8 @@ const MAX_BODY_BYTES: usize = 256 * 1024;
 fn api_v1() -> Router<AppState> {
     use routes::{
         audit, balance_holds, bins, branches, catalogue, collections, compliance, counts, credit,
-        credit_notes, customer_hub, customer_imports, customer_payments, customers, delivery_runs,
-        finance, finance_settings, goods_receipts, imports, invoices, me, month_end,
+        credit_notes, customer_hub, customer_imports, customer_payments, customers, daily_close,
+        delivery_runs, finance, finance_settings, goods_receipts, imports, invoices, me, month_end,
         opening_invoices, payables, payment_accounts, payment_checker, payment_on_delivery,
         payment_runs, pick_lists, price_agreements, prices, pricing, products, purchase_orders,
         put_away, receivables, receiving_qa, sales_orders, scanning, search, statement_runs,
@@ -449,6 +449,43 @@ fn api_v1() -> Router<AppState> {
             get(payment_on_delivery::run_cash),
         )
         .route("/finance/day", get(payment_on_delivery::finance_day))
+        .route("/finance/branch-days/day", get(daily_close::day))
+        .route(
+            "/finance/branch-days",
+            get(daily_close::days).post(daily_close::count),
+        )
+        .route("/finance/branch-days/{id}/notes", post(daily_close::note))
+        .route("/finance/branch-days/{id}/close", post(daily_close::close))
+        .route(
+            "/finance/branch-days/{id}/reopen",
+            post(daily_close::reopen),
+        )
+        .route("/finance/reconciliation", get(daily_close::reconciliation))
+        .route(
+            "/finance/reconciliation/explanations",
+            post(daily_close::explain),
+        )
+        .route(
+            "/finance/statement-balances",
+            get(daily_close::balances).post(daily_close::record_balance),
+        )
+        .route("/finance/bankings", post(daily_close::bank_cash))
+        .route(
+            "/finance/money-transfers",
+            get(daily_close::transfers).post(daily_close::transfer),
+        )
+        .route(
+            "/finance/money-transfers/{id}/match",
+            post(daily_close::match_line),
+        )
+        .route(
+            "/finance/money-transfers/{id}/unmatch",
+            post(daily_close::unmatch_line),
+        )
+        .route(
+            "/finance/money-transfers/{id}/cancel",
+            post(daily_close::cancel),
+        )
         .route(
             "/organization/document-details",
             get(finance_settings::document_details),

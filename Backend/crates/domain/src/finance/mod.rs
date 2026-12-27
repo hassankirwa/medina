@@ -5,6 +5,7 @@ pub mod bill;
 pub mod collections;
 pub mod credit_control;
 pub mod credit_note;
+pub mod daily_close;
 pub mod entry;
 pub mod invoice;
 pub mod money;

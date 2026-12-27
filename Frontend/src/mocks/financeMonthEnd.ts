@@ -132,6 +132,9 @@ function figures(month: string): Schemas["MonthFiguresDto"] {
     deliveries_not_invoiced: 0,
     deliveries_waiting_for_order: 0,
     credit_notes_not_posted: 0,
+    branch_days_open: 0,
+    items_unexplained: 0,
+    statement_balances_open: 0,
     earlier_open: earlier[0] ?? null,
     later_closed: later.at(-1) ?? null,
   };

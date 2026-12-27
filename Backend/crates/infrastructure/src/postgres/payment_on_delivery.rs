@@ -23,7 +23,7 @@ use super::delivery::run_code;
 use super::finance::{parse_money, user};
 use super::support::{AuditEntry, UNIQUE_VIOLATION, audit_meta, constraint, db};
 
-const DUE_SQL: &str = "GREATEST(sales_order_uninvoiced_value(o.organization_id, o.id)
+pub(super) const DUE_SQL: &str = "GREATEST(sales_order_uninvoiced_value(o.organization_id, o.id)
         - COALESCE((SELECT sum(h.amount - h.applied_amount - h.released_amount)
                     FROM customer_balance_holds h
                     WHERE h.order_id = o.id AND h.status IN ('awaiting_approval', 'held')), 0),

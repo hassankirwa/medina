@@ -47,6 +47,8 @@ pub enum StatementLineStatusDto {
     Bounced,
     /// Not a customer's money, with a reason.
     SetAside,
+    /// One side of a transfer between Medina's own accounts.
+    Transfer,
 }
 
 impl From<LineStatus> for StatementLineStatusDto {
@@ -57,6 +59,7 @@ impl From<LineStatus> for StatementLineStatusDto {
             LineStatus::Matched => Self::Matched,
             LineStatus::Bounced => Self::Bounced,
             LineStatus::SetAside => Self::SetAside,
+            LineStatus::Transfer => Self::Transfer,
         }
     }
 }
@@ -69,6 +72,7 @@ impl From<StatementLineStatusDto> for LineStatus {
             StatementLineStatusDto::Matched => Self::Matched,
             StatementLineStatusDto::Bounced => Self::Bounced,
             StatementLineStatusDto::SetAside => Self::SetAside,
+            StatementLineStatusDto::Transfer => Self::Transfer,
         }
     }
 }

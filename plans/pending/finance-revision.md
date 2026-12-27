@@ -623,7 +623,7 @@ UAT supports all three classes, with rates by date and exceptions for single pro
 **Done when:** one order is paid with balance, M-Pesa and cash in one step; a failure in one line saves none; a cash order cannot be handed over at the counter unpaid by any route, API included; an unpaid delivery can be loaded, but cannot be marked delivered without a payment or an approved exception; one click on an exact match turns the driver's page to PAID within 10 seconds; two deliveries of the same amount cannot be confirmed without the code; an old or cancelled driver link shows nothing; a driver's cash shortage is shown the same day; an exempt purchase of 100,000 with 5,000 transport and 800 VAT has a cost of 105,800; an invoice with one exempt and one 16% line charges VAT on the second only.
 
 ### F5: Daily closing and reconciliation
-- [ ] Section 7.
+- [x] Section 7. Built 27 Dec 2026 (ADR 0023, BD-68 to BD-70). Notes: closing starts on `daily_close.start_date`, so earlier months are not blocked; a statement line moves a transfer by itself only on its reference and exact amount, the same amount alone is suggested; working days are Monday to Friday (public holidays are not known); statement closing balances are typed, not read from the files, until real statements confirm the layout; open items are computed on the page, no new My Tasks type. Accounts 1050 and 6910 wait for the accountant (question 6).
 
 **Done when:** a KES 500 cash shortage is found, explained and approved; till money moved to Gulf matches both statements and is not counted as a sale; every branch shows on one page.
 

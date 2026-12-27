@@ -67,6 +67,9 @@ const SOURCE_LABEL: Record<string, string> = {
   payment_run: "Payment run",
   write_off: "Write-off",
   manual_adjustment: "Manual adjustment",
+  cash_difference: "Cash difference",
+  money_transfer: "Money moved out",
+  money_transfer_arrival: "Money moved in",
   entry_reversal: "Reversal",
 };
 

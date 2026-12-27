@@ -25,6 +25,8 @@ export type FinanceTab =
   | "payments"
   | "waiting"
   | "day"
+  | "closeday"
+  | "reconciliation"
   | "statements"
   | "credit"
   | "bills"
@@ -101,6 +103,12 @@ export function FinanceShell({
               <ModuleTab to="/finance/day" active={tab === "day"}>
                 Today&apos;s checks
               </ModuleTab>
+              <ModuleTab to="/finance/reconciliation" active={tab === "reconciliation"}>
+                Daily reconciliation
+              </ModuleTab>
+              <ModuleTab to="/finance/close-day" active={tab === "closeday"}>
+                Close the day
+              </ModuleTab>
               <ModuleTab to="/finance/statements" active={tab === "statements"}>
                 Statements
               </ModuleTab>
@@ -135,6 +143,11 @@ export function FinanceShell({
               {paymentAccess(me).counterBranches.length > 0 && (
                 <ModuleTab to="/finance/day" active={tab === "day"}>
                   Today&apos;s checks
+                </ModuleTab>
+              )}
+              {paymentAccess(me).counterBranches.length > 0 && (
+                <ModuleTab to="/finance/close-day" active={tab === "closeday"}>
+                  Close the day
                 </ModuleTab>
               )}
               {raiser && (

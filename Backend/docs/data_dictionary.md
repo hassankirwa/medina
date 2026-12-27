@@ -1491,3 +1491,31 @@ Every save of every round: line, round, counted_base, entered quantity and unit,
 
 ### My Tasks (added type)
 `stock_count`: submitted counts, for `inventory.count.approve` at the site; makers are the submitter and counters; Done: approved (posted) or rejected (cancelled).
+
+## Daily closing and reconciliation (plan `finance-revision` F5, ADR 0023, 2026-12-27)
+
+Migrations `20261226000017_transfer_line_status.sql` (statement line status `transfer`) and `20261226000018_daily_closing.sql`. Permission `finance.till.close` (branch; branch managers). Accounts `1050` Money in transit and `6910` Cash differences, seeded per organization. `organization_compliance.daily_close_from` is the setting `daily_close.start_date`; `daily_close_start(org)` falls back to the day the organization was created. Written by `postgres/daily_close.rs` and `postgres/money_transfers.rs`.
+
+### branch_days
+One per branch and `day` (`branch_days_once`): `status` (`counted`, `closed`, `reopened`), the count that stands (`count_id`, `counted_by`/`at`, `counted`) and the ledger's figures when it was made (`opening`, `received`, `returned`, `banked`, `other`); `expected` and `difference` are generated. `till_stated` is what the till's phone shows. Constraint `branch_days_difference`: a day with a difference closes only with a reason, a posted entry, and `closed_by` other than `counted_by`. Trigger `branch_days_guard`: a closed day only reopens. Never deleted.
+
+### branch_day_counts
+Append-only: every count with what was expected then, and why it was counted again.
+
+### Rules in the database
+Trigger `finance_lines_cash_day`: no line on a branch's cash account in an entry dated on or before the branch's latest closed day (`finance_cash_day_closed`, API code `DAY_CLOSED`). `lock_branch_cash(branch, alone)`: counting and closing hold the branch's cash alone; cash postings share it. `branch_trading_days(org, from, to)`: days on which cash moved, or a payment was taken and recorded the same day.
+
+### money_transfers
+Number `TRF-<year>-00001`. `kind` `banking` (a branch's cash to its Gulf account; `reference` is the deposit slip, once per account) or `transfer` (till or bank money, with a `charge` posted to Bank charges). `status` `in_transit`, `arrived` (`arrived_on` is the statement line's date) or `cancelled`. Entries: source `money_transfer` (out, to 1050) and `money_transfer_arrival` (from 1050; the source is the `money_transfer_lines` row). Never edited or deleted.
+
+### money_transfer_lines
+The statement line of each `side` (`out`, `in`); one live line per side and one transfer per line. Undone rows stay.
+
+### reconciliation_explanations
+Append-only, once per `kind` and `object_id`. Open items themselves are not stored.
+
+### account_statement_balances
+Per account and month: the statement's `closing_balance`, the `difference` from the ledger as explained, and the `explanation`. If the ledger changes afterwards the state is `differs` again.
+
+### Month end (added checks)
+`branch_days_closed`, `items_explained`, `statement_balances` (all blocking).

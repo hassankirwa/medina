@@ -1930,6 +1930,27 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/finance/bankings": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Cash taken from the branch's till to its Gulf account, with the deposit slip's number. It is
+     *     in transit until the statement shows it. Requires `finance.counter` or
+     *     `finance.till.close` at the branch.
+     */
+    post: operations["bank_cash"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/finance/bills": {
     parameters: {
       query?: never;
@@ -2022,6 +2043,106 @@ export interface paths {
      * @description Requires an `Idempotency-Key`.
      */
     post: operations["step_supplier_bill"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/branch-days": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The latest counted and closed days, newest first: finance every branch, a branch its own. */
+    get: operations["list_branch_days"];
+    put?: never;
+    /**
+     * Keeps what was counted in the till, then compares it. Counting again needs a reason; every
+     *     count is kept. Requires `finance.counter` or `finance.till.close` at the branch.
+     */
+    post: operations["count_branch_cash"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/branch-days/day": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * A branch's day: its count, the till and Gulf compared, and what stops it closing. The cash
+     *     expected is not shown until it is counted. Requires `finance.counter` or
+     *     `finance.till.close` at the branch, or `finance.read`.
+     */
+    get: operations["get_branch_day"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/branch-days/{id}/close": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Closes the day and approves its cash difference, which is posted to Cash differences. After
+     *     it no cash entry is dated on or before the day. Requires `finance.till.close` at the
+     *     branch, or `finance.approve`; never whoever counted, when there is a difference.
+     */
+    post: operations["close_branch_day"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/branch-days/{id}/notes": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** The reason for a cash difference, the total the till's phone shows, and explanations. */
+    post: operations["note_branch_day"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/branch-days/{id}/reopen": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Reopens the branch's latest closed day with a reason: its difference is reversed and the
+     *     cash counted again. Requires `finance.till.close` at the branch, or `finance.approve`.
+     */
+    post: operations["reopen_branch_day"];
     delete?: never;
     options?: never;
     head?: never;
@@ -2535,6 +2656,87 @@ export interface paths {
     get: operations["list_finance_journals"];
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/money-transfers": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Cash banked and money moved between accounts, newest first (at most 200): finance every
+     *     one, a branch its own.
+     */
+    get: operations["list_money_transfers"];
+    put?: never;
+    /**
+     * Money moved from a branch's till or bank account to another of Medina's accounts: never a
+     *     sale or a customer's payment. Requires `finance.manage`.
+     */
+    post: operations["record_money_transfer"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/money-transfers/{id}/cancel": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Cancels a transfer no statement shows yet: the money is back where it was. Requires
+     *     `finance.manage`, or `finance.till.close` for the branch's own banking.
+     */
+    post: operations["cancel_money_transfer"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/money-transfers/{id}/match": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Confirms that a statement line is one side of the transfer; an arrival is posted on the
+     *     line's date. Requires `finance.manage`.
+     */
+    post: operations["match_money_transfer_line"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/money-transfers/{id}/unmatch": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Undoes a wrong match with a reason: the line is open again. Requires `finance.manage`. */
+    post: operations["unmatch_money_transfer_line"];
     delete?: never;
     options?: never;
     head?: never;
@@ -3072,6 +3274,46 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/finance/reconciliation": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Every branch's day on one page, and what still needs a person up to it. Requires
+     *     `finance.read`, `.manage` or `.approve`.
+     */
+    get: operations["get_daily_reconciliation"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/reconciliation/explanations": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Explains an open item, once. It stays listed with its explanation. Requires
+     *     `finance.manage`.
+     */
+    post: operations["explain_reconciliation_item"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/finance/reports/sales-by-vat-class": {
     parameters: {
       query?: never;
@@ -3086,6 +3328,30 @@ export interface paths {
     get: operations["sales_by_vat_class"];
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/statement-balances": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Each branch till and Gulf account that moved in a month: the ledger's balance at its end
+     *     and the statement's. Requires `finance.read`, `.manage` or `.approve`.
+     */
+    get: operations["list_statement_balances"];
+    put?: never;
+    /**
+     * Records a statement's closing balance for a month; a difference from the ledger needs an
+     *     explanation. Requires `finance.manage`.
+     */
+    post: operations["record_statement_balance"];
     delete?: never;
     options?: never;
     head?: never;
@@ -7443,6 +7709,14 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
+    AccountDayDto: {
+      /** @description Money in recorded in Medina. */
+      recorded: string;
+      /** @description `agrees`, `differs` or `no_statement`. */
+      state: string;
+      /** @description On the imported statement, once it reaches the day. */
+      statement?: string | null;
+    };
     /** @description One posted line on the customer's account. */
     AccountLineDto: {
       /** @description Still open: an invoice's balance due or a payment not yet matched. */
@@ -7998,6 +8272,16 @@ export interface components {
     BalanceUploadRowStatusDto: "ok" | "error";
     /** @enum {string} */
     BalanceUploadStatusDto: "checked" | "applied";
+    BankCashRequest: {
+      amount: string;
+      /** Format: uuid */
+      branch_id: string;
+      /** @description Today when not given. */
+      day?: string | null;
+      note?: string | null;
+      /** @description The deposit slip's number. */
+      reference: string;
+    };
     BarcodeDto: components["schemas"]["ReviewStateDto"] & {
       /**
        * @description As printed.
@@ -8465,6 +8749,63 @@ export interface components {
        */
       permissions: string[];
     };
+    BranchDayDto: {
+      /** Format: uuid */
+      branch_id: string;
+      branch_name: string;
+      cash: components["schemas"]["CashDayDto"];
+      /** Format: date-time */
+      closed_at?: string | null;
+      closed_by_name?: string | null;
+      counted: string;
+      /** Format: date-time */
+      counted_at: string;
+      /** Format: uuid */
+      counted_by: string;
+      counted_by_name: string;
+      /** @description Every count, oldest first. Empty in lists. */
+      counts: components["schemas"]["DayCountDto"][];
+      /** Format: date */
+      day: string;
+      /** @description Counted less expected: below zero is short. */
+      difference: string;
+      /**
+       * Format: uuid
+       * @description The journal entry of the cash difference.
+       */
+      difference_entry_id?: string | null;
+      difference_reason?: string | null;
+      gulf_explanation?: string | null;
+      /** Format: uuid */
+      id: string;
+      reopen_reason?: string | null;
+      /** Format: date-time */
+      reopened_at?: string | null;
+      reopened_by_name?: string | null;
+      /** @description `counted`, `closed` or `reopened` (to count again). */
+      status: string;
+      till_explanation?: string | null;
+      till_stated?: string | null;
+      /** Format: int32 */
+      version: number;
+    };
+    BranchDayViewDto: {
+      /** @description What stands between the day and closing it, for the person asking. */
+      blockers: components["schemas"]["DayBlockerDto"][];
+      /** Format: uuid */
+      branch_id: string;
+      branch_name: string;
+      can_close: boolean;
+      can_count: boolean;
+      cash?: components["schemas"]["CashDayDto"] | null;
+      /** Format: date */
+      day: string;
+      gulf: components["schemas"]["AccountDayDto"];
+      /** Format: date */
+      last_closed?: string | null;
+      record?: components["schemas"]["BranchDayDto"] | null;
+      till: components["schemas"]["AccountDayDto"];
+    };
     BranchDto: {
       active: boolean;
       /** @example MAIN */
@@ -8550,6 +8891,29 @@ export interface components {
       sku_id: string;
       sku_label: string;
       stock_code: string;
+    };
+    BranchReconciliationDto: {
+      branch_code: string;
+      /** Format: uuid */
+      branch_id: string;
+      branch_name: string;
+      counted?: string | null;
+      /** @description `no_trade`, `not_counted`, `counted`, `closed` or `reopened`. */
+      day_status: string;
+      difference?: string | null;
+      gulf: components["schemas"]["AccountDayDto"];
+      /**
+       * Format: int64
+       * @description Payments recorded, overdue on the statement and not explained.
+       */
+      not_on_statement: number;
+      till: components["schemas"]["AccountDayDto"];
+      unmatched_amount: string;
+      /**
+       * Format: int64
+       * @description Money in on its statements with no customer, up to the day.
+       */
+      unmatched_lines: number;
     };
     /** @description One SKU at one branch. */
     BranchStockDto: {
@@ -8808,6 +9172,11 @@ export interface components {
       /** @description Why, 1-500 characters. */
       reason: string;
     };
+    CancelMoneyTransferRequest: {
+      /** Format: int32 */
+      expected_version: number;
+      reason: string;
+    };
     CancelRequest: {
       /** Format: int32 */
       expected_version: number;
@@ -8838,6 +9207,16 @@ export interface components {
       order_id: string;
       /** Format: int32 */
       order_number: number;
+    };
+    CashDayDto: {
+      banked: string;
+      expected: string;
+      opening: string;
+      /** @description Suppliers paid in cash (below zero) and adjustments. */
+      other: string;
+      received: string;
+      /** @description Given back to customers. */
+      returned: string;
     };
     CataloguePage: {
       items: components["schemas"]["CatalogueRecordDto"][];
@@ -8940,7 +9319,8 @@ export interface components {
       detail?: string | null;
       /**
        * @description `month_ended`, `earlier_closed`, `balanced`, `no_drafts`, `statement_lines`,
-       *     `deliveries_invoiced`, `credit_notes_posted`, `write_offs_decided`, `vat_relief_decided` (blocking);
+       *     `deliveries_invoiced`, `credit_notes_posted`, `write_offs_decided`, `vat_relief_decided`,
+       *     `branch_days_closed`, `items_explained`, `statement_balances` (blocking);
        *     `transfers_in_transit`, `written_off`, `stock_counts`,
        *     `stock_valuation` (for information).
        */
@@ -9042,6 +9422,10 @@ export interface components {
       branch_id: string;
       /** Format: uuid */
       user_id: string;
+    };
+    CloseBranchDayRequest: {
+      /** Format: int32 */
+      expected_version: number;
     };
     CloseReviewRequest: {
       /** @description Required to refuse. */
@@ -9332,6 +9716,19 @@ export interface components {
       items: components["schemas"]["CostChangeDto"][];
       /** Format: uuid */
       next_before?: string | null;
+    };
+    CountCashRequest: {
+      /** Format: uuid */
+      branch_id: string;
+      /**
+       * @description What is in the till, KES.
+       * @example 12500.00
+       */
+      counted: string;
+      /** @description Today when not given. */
+      day?: string | null;
+      /** @description Needed when the day was counted before. */
+      reason?: string | null;
     };
     CountLineDto: {
       base_unit: string;
@@ -10586,6 +10983,29 @@ export interface components {
       unit_code: string;
       unit_name: string;
     };
+    DailyReconciliationDto: {
+      branches: components["schemas"]["BranchReconciliationDto"][];
+      /** Format: date */
+      day: string;
+      /** @description Not explained first, then oldest first. */
+      items: components["schemas"]["ReconciliationItemDto"][];
+    };
+    DayBlockerDto: {
+      /**
+       * @description `NOT_COUNTED`, `EARLIER_DAY_OPEN`, `CASH_MOVED`, `DIFFERENCE_REASON`, `SAME_PERSON`,
+       *     `TILL_DIFFERS`, `TILL_NOT_COMPARED` or `GULF_DIFFERS`.
+       */
+      code: string;
+      message: string;
+    };
+    DayCountDto: {
+      counted: string;
+      /** Format: date-time */
+      counted_at: string;
+      counted_by_name: string;
+      expected: string;
+      reason?: string | null;
+    };
     /** @description Approve, reject or withdraw a proposal. */
     DecideVatClassRequest: {
       /**
@@ -11212,6 +11632,13 @@ export interface components {
      * @enum {string}
      */
     ExpiryWindowDto: "expired" | "within_30_days" | "within_31_to_90_days" | "short_dated";
+    ExplainItemRequest: {
+      /** @description The open item's kind (not `no_customer`, which is matched or set aside). */
+      kind: string;
+      /** Format: uuid */
+      object_id: string;
+      reason: string;
+    };
     /** @enum {string} */
     ExportFormatDto: "csv" | "xlsx";
     /**
@@ -12584,6 +13011,14 @@ export interface components {
      * @enum {string}
      */
     MatchTierDto: "atc_code" | "exact" | "prefix" | "words";
+    MatchTransferLineRequest: {
+      /** Format: int32 */
+      expected_version: number;
+      /** Format: uuid */
+      line_id: string;
+      /** Format: int32 */
+      line_version: number;
+    };
     /**
      * @description Which text matched.
      * @enum {string}
@@ -12679,11 +13114,82 @@ export interface components {
       sample?: string | null;
       sender?: string | null;
     };
+    MoneyTransferDto: {
+      amount: string;
+      /** Format: date */
+      arrived_on?: string | null;
+      /** Format: uuid */
+      branch_id: string;
+      branch_name: string;
+      cancel_reason?: string | null;
+      charge: string;
+      /** @example TRF-2026-00001 */
+      code: string;
+      /** @description Cash has no statement: only the arrival is matched. */
+      from_cash: boolean;
+      /** Format: uuid */
+      from_journal_id: string;
+      from_name: string;
+      /** Format: uuid */
+      id: string;
+      /** @description `banking` (cash taken to the bank) or `transfer`. */
+      kind: string;
+      /** @description The statement lines matched to it. */
+      lines: components["schemas"]["MoneyTransferLineDto"][];
+      note?: string | null;
+      /** Format: date-time */
+      recorded_at: string;
+      recorded_by_name: string;
+      reference?: string | null;
+      /** Format: date */
+      sent_on: string;
+      /** @description `in_transit`, `arrived` or `cancelled`. */
+      status: string;
+      /** @description Open statement lines that may be it: finance confirms. */
+      suggestions: components["schemas"]["MoneyTransferLineDto"][];
+      /** Format: uuid */
+      to_journal_id: string;
+      to_name: string;
+      /** Format: int32 */
+      version: number;
+    };
+    MoneyTransferLineDto: {
+      amount: string;
+      /** Format: date */
+      date: string;
+      details?: string | null;
+      /** Format: uuid */
+      line_id: string;
+      /** Format: int32 */
+      line_version: number;
+      reference: string;
+      /** @description `out` or `in`. */
+      side: string;
+    };
+    MoneyTransferRequest: {
+      /** @description What arrives, KES. */
+      amount: string;
+      /** @description Taken on top of it; goes to Bank charges. */
+      charge?: string | null;
+      day?: string | null;
+      /** Format: uuid */
+      from_journal_id: string;
+      note?: string | null;
+      /** @description The M-Pesa or bank reference: a statement line carrying it is matched by itself. */
+      reference?: string | null;
+      /** Format: uuid */
+      to_journal_id: string;
+    };
     MonthFiguresDto: {
       /** Format: int64 */
       adjustments_not_posted: number;
       /** Format: int64 */
       bills_not_posted: number;
+      /**
+       * Format: int64
+       * @description Trading days of the month the branches have not closed.
+       */
+      branch_days_open: number;
       /**
        * Format: int64
        * @description Credit notes raised in the month neither posted nor cancelled.
@@ -12706,10 +13212,20 @@ export interface components {
       earlier_open?: string | null;
       /** Format: int64 */
       entries: number;
+      /**
+       * Format: int64
+       * @description Reconciliation items of the month nobody explained.
+       */
+      items_unexplained: number;
       /** @description `YYYY-MM`: the latest later month that is closed. */
       later_closed?: string | null;
       /** Format: int64 */
       runs_not_paid: number;
+      /**
+       * Format: int64
+       * @description Branch accounts not agreed with their statement's closing balance.
+       */
+      statement_balances_open: number;
       /** Format: int64 */
       statement_lines_open: number;
       /** Format: int64 */
@@ -12775,6 +13291,16 @@ export interface components {
       /** Format: date-time */
       due_at: string;
       reason: string;
+    };
+    /** @description Values not sent stay as they are. */
+    NoteBranchDayRequest: {
+      difference_reason?: string | null;
+      /** Format: int32 */
+      expected_version: number;
+      gulf_explanation?: string | null;
+      till_explanation?: string | null;
+      /** @description Money in for the day as the till's own phone shows it, KES. */
+      till_stated?: string | null;
     };
     NoteRequest: {
       body: string;
@@ -16046,6 +16572,32 @@ export interface components {
       checked_at: string;
       differences: components["schemas"]["LedgerDifferenceDto"][];
     };
+    ReconciliationItemDto: {
+      amount: string;
+      /** Format: uuid */
+      branch_id?: string | null;
+      branch_name?: string | null;
+      /** Format: date */
+      date: string;
+      /** Format: date-time */
+      explained_at?: string | null;
+      explained_by_name?: string | null;
+      explanation?: string | null;
+      /**
+       * @description `no_customer`, `amount_differs`, `not_on_statement`, `code_used_twice`,
+       *     `transfer_late`, `released_unpaid`, `not_invoiced` or `cash_with_driver`.
+       */
+      kind: string;
+      /**
+       * Format: uuid
+       * @description The statement line, payment, transfer, release, order or delivery stop.
+       */
+      object_id: string;
+      /** @description `amount_differs`: what Medina recorded. */
+      other_amount?: string | null;
+      reference: string;
+      who?: string | null;
+    };
     RecountRequest: {
       /** Format: int32 */
       expected_version: number;
@@ -16075,6 +16627,11 @@ export interface components {
      * @enum {string}
      */
     ReliefGroundDto: "age" | "insolvency";
+    ReopenBranchDayRequest: {
+      /** Format: int32 */
+      expected_version: number;
+      reason: string;
+    };
     ReorderRuleDto: {
       /** Format: uuid */
       branch_id: string;
@@ -17606,6 +18163,35 @@ export interface components {
       /** @description Payments not yet matched; they lower the total due. */
       unallocated: string;
     };
+    StatementBalanceDto: {
+      branch_name: string;
+      closing_balance?: string | null;
+      /** @description Statement less ledger, now. */
+      difference?: string | null;
+      explanation?: string | null;
+      /** Format: uuid */
+      journal_id: string;
+      journal_name: string;
+      ledger_balance: string;
+      /** Format: date-time */
+      recorded_at?: string | null;
+      recorded_by_name?: string | null;
+      /**
+       * @description `missing`, `agrees`, `explained` or `differs` (also when the ledger changed after the
+       *     explanation).
+       */
+      state: string;
+    };
+    StatementBalanceRequest: {
+      /** @description What the statement says the account held at the end of the month, KES. */
+      closing_balance: string;
+      /** @description Needed when it is not what the ledger has. */
+      explanation?: string | null;
+      /** Format: uuid */
+      journal_id: string;
+      /** @description `YYYY-MM`. */
+      month: string;
+    };
     StatementCustomerDto: {
       code: string;
       /** @description The accounts contact, where the statement goes. */
@@ -17776,7 +18362,8 @@ export interface components {
       parts: components["schemas"]["StatementLinePartRequest"][];
     };
     /** @enum {string} */
-    StatementLineStatusDto: "unmatched" | "suggested" | "matched" | "bounced" | "set_aside";
+    StatementLineStatusDto:
+      "unmatched" | "suggested" | "matched" | "bounced" | "set_aside" | "transfer";
     StatementRunCustomerDto: {
       /** @description What they owed when the run was made (invoices less unmatched payments). */
       balance: string;
@@ -19028,6 +19615,13 @@ export interface components {
       rows: number;
       /** @description As first seen in the file. */
       wording: string;
+    };
+    UnmatchTransferLineRequest: {
+      /** Format: int32 */
+      expected_version: number;
+      /** Format: uuid */
+      line_id: string;
+      reason: string;
     };
     UnreadMessageDto: {
       /** Format: uuid */
@@ -25241,6 +25835,64 @@ export interface operations {
       };
     };
   };
+  bank_cash: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["BankCashRequest"];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MoneyTransferDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description SLIP_USED, DAY_CLOSED, PERIOD_CLOSED or NO_BRANCH_ACCOUNT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
   list_supplier_bills: {
     parameters: {
       query?: {
@@ -25527,6 +26179,336 @@ export interface operations {
         };
       };
       /** @description VALIDATION_FAILED: `comment` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_branch_days: {
+    parameters: {
+      query?: {
+        branch_id?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BranchDayDto"][];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  count_branch_cash: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CountCashRequest"];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BranchDayDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description DAY_CLOSED */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_branch_day: {
+    parameters: {
+      query: {
+        branch_id: string;
+        /** @description `YYYY-MM-DD`; today when not given. */
+        day?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BranchDayViewDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  close_branch_day: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CloseBranchDayRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BranchDayDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description NOT_COUNTED, EARLIER_DAY_OPEN, CASH_MOVED, DIFFERENCE_REASON, SAME_PERSON, TILL_DIFFERS, TILL_NOT_COMPARED, GULF_DIFFERS, PERIOD_CLOSED or VERSION_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  note_branch_day: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["NoteBranchDayRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BranchDayDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT, or the day is not counted */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  reopen_branch_day: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ReopenBranchDayRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BranchDayDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description LATER_DAY_CLOSED, PERIOD_CLOSED or VERSION_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
       422: {
         headers: {
           [name: string]: unknown;
@@ -26893,6 +27875,291 @@ export interface operations {
       };
     };
   };
+  list_money_transfers: {
+    parameters: {
+      query?: {
+        branch_id?: string;
+        /** @description Only those in transit or with a statement line still to match. */
+        open?: boolean;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MoneyTransferDto"][];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  record_money_transfer: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["MoneyTransferRequest"];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MoneyTransferDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description PERIOD_CLOSED */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  cancel_money_transfer: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CancelMoneyTransferRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MoneyTransferDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT, DAY_CLOSED, or a statement shows it */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  match_money_transfer_line: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["MatchTransferLineRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MoneyTransferDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description LINE_DOES_NOT_FIT, PERIOD_CLOSED or VERSION_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  unmatch_money_transfer_line: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UnmatchTransferLineRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MoneyTransferDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
   list_opening_imports: {
     parameters: {
       query?: {
@@ -28158,6 +29425,108 @@ export interface operations {
       };
     };
   };
+  get_daily_reconciliation: {
+    parameters: {
+      query?: {
+        /** @description `YYYY-MM-DD`; yesterday when not given. */
+        day?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DailyReconciliationDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  explain_reconciliation_item: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ExplainItemRequest"];
+      };
+    };
+    responses: {
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description ALREADY_EXPLAINED or MATCH_INSTEAD */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
   sales_by_vat_class: {
     parameters: {
       query: {
@@ -28179,6 +29548,110 @@ export interface operations {
         };
       };
       403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_statement_balances: {
+    parameters: {
+      query: {
+        /** @description `YYYY-MM`. */
+        month: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StatementBalanceDto"][];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  record_statement_balance: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["StatementBalanceRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StatementBalanceDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description IDEMPOTENCY_CONFLICT */
+      409: {
         headers: {
           [name: string]: unknown;
         };

@@ -122,6 +122,13 @@ pub struct MonthFigures {
     pub stock_count_differences: Decimal,
     /// Stock counts still open (counting or submitted) now (listed, never blocking).
     pub stock_counts_open: i64,
+    /// Trading days of the month the branches have not closed (blocking; finance F5).
+    pub branch_days_open: i64,
+    /// Open items dated in the month nobody explained (blocking; finance F5).
+    pub items_unexplained: i64,
+    /// Branch till and Gulf accounts not agreed with their statement's closing balance
+    /// (blocking; finance F5).
+    pub statement_balances_open: i64,
     /// The earliest earlier month with entries that is not closed.
     pub earlier_open: Option<Date>,
     /// The latest later month that is closed.

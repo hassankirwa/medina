@@ -8887,6 +8887,88 @@
         ]
       }
     },
+    "/api/v1/finance/bankings": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Cash taken from the branch's till to its Gulf account, with the deposit slip's number. It is\nin transit until the statement shows it. Requires `finance.counter` or\n`finance.till.close` at the branch.",
+        "operationId": "bank_cash",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BankCashRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoneyTransferDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "SLIP_USED, DAY_CLOSED, PERIOD_CLOSED or NO_BRANCH_ACCOUNT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/finance/bills": {
       "get": {
         "tags": [
@@ -9349,6 +9431,497 @@
           },
           "422": {
             "description": "VALIDATION_FAILED: `comment`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/finance/branch-days": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "The latest counted and closed days, newest first: finance every branch, a branch its own.",
+        "operationId": "list_branch_days",
+        "parameters": [
+          {
+            "name": "branch_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/BranchDayDto"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Keeps what was counted in the till, then compares it. Counting again needs a reason; every\ncount is kept. Requires `finance.counter` or `finance.till.close` at the branch.",
+        "operationId": "count_branch_cash",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CountCashRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BranchDayDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "DAY_CLOSED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/finance/branch-days/day": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "A branch's day: its count, the till and Gulf compared, and what stops it closing. The cash\nexpected is not shown until it is counted. Requires `finance.counter` or\n`finance.till.close` at the branch, or `finance.read`.",
+        "operationId": "get_branch_day",
+        "parameters": [
+          {
+            "name": "branch_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "day",
+            "in": "query",
+            "description": "`YYYY-MM-DD`; today when not given.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BranchDayViewDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/finance/branch-days/{id}/close": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Closes the day and approves its cash difference, which is posted to Cash differences. After\nit no cash entry is dated on or before the day. Requires `finance.till.close` at the\nbranch, or `finance.approve`; never whoever counted, when there is a difference.",
+        "operationId": "close_branch_day",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloseBranchDayRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BranchDayDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "NOT_COUNTED, EARLIER_DAY_OPEN, CASH_MOVED, DIFFERENCE_REASON, SAME_PERSON, TILL_DIFFERS, TILL_NOT_COMPARED, GULF_DIFFERS, PERIOD_CLOSED or VERSION_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/finance/branch-days/{id}/notes": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "The reason for a cash difference, the total the till's phone shows, and explanations.",
+        "operationId": "note_branch_day",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NoteBranchDayRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BranchDayDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT, or the day is not counted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/finance/branch-days/{id}/reopen": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Reopens the branch's latest closed day with a reason: its difference is reversed and the\ncash counted again. Requires `finance.till.close` at the branch, or `finance.approve`.",
+        "operationId": "reopen_branch_day",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReopenBranchDayRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BranchDayDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "LATER_DAY_CLOSED, PERIOD_CLOSED or VERSION_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
             "content": {
               "application/json": {
                 "schema": {
@@ -11564,6 +12137,434 @@
         ]
       }
     },
+    "/api/v1/finance/money-transfers": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Cash banked and money moved between accounts, newest first (at most 200): finance every\none, a branch its own.",
+        "operationId": "list_money_transfers",
+        "parameters": [
+          {
+            "name": "branch_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "open",
+            "in": "query",
+            "description": "Only those in transit or with a statement line still to match.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MoneyTransferDto"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Money moved from a branch's till or bank account to another of Medina's accounts: never a\nsale or a customer's payment. Requires `finance.manage`.",
+        "operationId": "record_money_transfer",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MoneyTransferRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoneyTransferDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "PERIOD_CLOSED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/finance/money-transfers/{id}/cancel": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Cancels a transfer no statement shows yet: the money is back where it was. Requires\n`finance.manage`, or `finance.till.close` for the branch's own banking.",
+        "operationId": "cancel_money_transfer",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelMoneyTransferRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoneyTransferDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT, DAY_CLOSED, or a statement shows it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/finance/money-transfers/{id}/match": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Confirms that a statement line is one side of the transfer; an arrival is posted on the\nline's date. Requires `finance.manage`.",
+        "operationId": "match_money_transfer_line",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MatchTransferLineRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoneyTransferDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "LINE_DOES_NOT_FIT, PERIOD_CLOSED or VERSION_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/finance/money-transfers/{id}/unmatch": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Undoes a wrong match with a reason: the line is open again. Requires `finance.manage`.",
+        "operationId": "unmatch_money_transfer_line",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UnmatchTransferLineRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoneyTransferDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/finance/opening-imports": {
       "get": {
         "tags": [
@@ -13544,6 +14545,143 @@
         ]
       }
     },
+    "/api/v1/finance/reconciliation": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Every branch's day on one page, and what still needs a person up to it. Requires\n`finance.read`, `.manage` or `.approve`.",
+        "operationId": "get_daily_reconciliation",
+        "parameters": [
+          {
+            "name": "day",
+            "in": "query",
+            "description": "`YYYY-MM-DD`; yesterday when not given.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DailyReconciliationDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/finance/reconciliation/explanations": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Explains an open item, once. It stays listed with its explanation. Requires\n`finance.manage`.",
+        "operationId": "explain_reconciliation_item",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExplainItemRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ALREADY_EXPLAINED or MATCH_INSTEAD",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/finance/reports/sales-by-vat-class": {
       "get": {
         "tags": [
@@ -13573,6 +14711,152 @@
             }
           },
           "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/finance/statement-balances": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Each branch till and Gulf account that moved in a month: the ledger's balance at its end\nand the statement's. Requires `finance.read`, `.manage` or `.approve`.",
+        "operationId": "list_statement_balances",
+        "parameters": [
+          {
+            "name": "month",
+            "in": "query",
+            "description": "`YYYY-MM`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/StatementBalanceDto"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Records a statement's closing balance for a month; a difference from the ledger needs an\nexplanation. Requires `finance.manage`.",
+        "operationId": "record_statement_balance",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StatementBalanceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatementBalanceDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "IDEMPOTENCY_CONFLICT",
             "content": {
               "application/json": {
                 "schema": {
@@ -32254,6 +33538,30 @@
   },
   "components": {
     "schemas": {
+      "AccountDayDto": {
+        "type": "object",
+        "required": [
+          "recorded",
+          "state"
+        ],
+        "properties": {
+          "recorded": {
+            "type": "string",
+            "description": "Money in recorded in Medina."
+          },
+          "state": {
+            "type": "string",
+            "description": "`agrees`, `differs` or `no_statement`."
+          },
+          "statement": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "On the imported statement, once it reaches the day."
+          }
+        }
+      },
       "AccountLineDto": {
         "type": "object",
         "description": "One posted line on the customer's account.",
@@ -33774,6 +35082,40 @@
           "applied"
         ]
       },
+      "BankCashRequest": {
+        "type": "object",
+        "required": [
+          "branch_id",
+          "amount",
+          "reference"
+        ],
+        "properties": {
+          "amount": {
+            "type": "string"
+          },
+          "branch_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "day": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Today when not given."
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reference": {
+            "type": "string",
+            "description": "The deposit slip's number."
+          }
+        }
+      },
       "BarcodeDto": {
         "allOf": [
           {
@@ -35069,6 +36411,215 @@
           }
         }
       },
+      "BranchDayDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "branch_id",
+          "branch_name",
+          "day",
+          "status",
+          "cash",
+          "counted",
+          "difference",
+          "counted_by",
+          "counted_by_name",
+          "counted_at",
+          "version",
+          "counts"
+        ],
+        "properties": {
+          "branch_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "branch_name": {
+            "type": "string"
+          },
+          "cash": {
+            "$ref": "#/components/schemas/CashDayDto"
+          },
+          "closed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "closed_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "counted": {
+            "type": "string"
+          },
+          "counted_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "counted_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "counted_by_name": {
+            "type": "string"
+          },
+          "counts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DayCountDto"
+            },
+            "description": "Every count, oldest first. Empty in lists."
+          },
+          "day": {
+            "type": "string",
+            "format": "date"
+          },
+          "difference": {
+            "type": "string",
+            "description": "Counted less expected: below zero is short."
+          },
+          "difference_entry_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The journal entry of the cash difference."
+          },
+          "difference_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "gulf_explanation": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reopen_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reopened_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "reopened_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "description": "`counted`, `closed` or `reopened` (to count again)."
+          },
+          "till_explanation": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "till_stated": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "BranchDayViewDto": {
+        "type": "object",
+        "required": [
+          "branch_id",
+          "branch_name",
+          "day",
+          "till",
+          "gulf",
+          "blockers",
+          "can_count",
+          "can_close"
+        ],
+        "properties": {
+          "blockers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DayBlockerDto"
+            },
+            "description": "What stands between the day and closing it, for the person asking."
+          },
+          "branch_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "branch_name": {
+            "type": "string"
+          },
+          "can_close": {
+            "type": "boolean"
+          },
+          "can_count": {
+            "type": "boolean"
+          },
+          "cash": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CashDayDto",
+                "description": "What the till should hold. Not shown until it is counted."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "day": {
+            "type": "string",
+            "format": "date"
+          },
+          "gulf": {
+            "$ref": "#/components/schemas/AccountDayDto"
+          },
+          "last_closed": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "record": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BranchDayDto",
+                "description": "Once counted."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "till": {
+            "$ref": "#/components/schemas/AccountDayDto"
+          }
+        }
+      },
       "BranchDto": {
         "type": "object",
         "required": [
@@ -35316,6 +36867,67 @@
           },
           "stock_code": {
             "type": "string"
+          }
+        }
+      },
+      "BranchReconciliationDto": {
+        "type": "object",
+        "required": [
+          "branch_id",
+          "branch_code",
+          "branch_name",
+          "day_status",
+          "till",
+          "gulf",
+          "unmatched_lines",
+          "unmatched_amount",
+          "not_on_statement"
+        ],
+        "properties": {
+          "branch_code": {
+            "type": "string"
+          },
+          "branch_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "branch_name": {
+            "type": "string"
+          },
+          "counted": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "day_status": {
+            "type": "string",
+            "description": "`no_trade`, `not_counted`, `counted`, `closed` or `reopened`."
+          },
+          "difference": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "gulf": {
+            "$ref": "#/components/schemas/AccountDayDto"
+          },
+          "not_on_statement": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Payments recorded, overdue on the statement and not explained."
+          },
+          "till": {
+            "$ref": "#/components/schemas/AccountDayDto"
+          },
+          "unmatched_amount": {
+            "type": "string"
+          },
+          "unmatched_lines": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Money in on its statements with no customer, up to the day."
           }
         }
       },
@@ -36028,6 +37640,22 @@
         },
         "additionalProperties": false
       },
+      "CancelMoneyTransferRequest": {
+        "type": "object",
+        "required": [
+          "expected_version",
+          "reason"
+        ],
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
       "CancelRequest": {
         "type": "object",
         "required": [
@@ -36112,6 +37740,39 @@
           "order_number": {
             "type": "integer",
             "format": "int32"
+          }
+        }
+      },
+      "CashDayDto": {
+        "type": "object",
+        "required": [
+          "opening",
+          "received",
+          "returned",
+          "banked",
+          "other",
+          "expected"
+        ],
+        "properties": {
+          "banked": {
+            "type": "string"
+          },
+          "expected": {
+            "type": "string"
+          },
+          "opening": {
+            "type": "string"
+          },
+          "other": {
+            "type": "string",
+            "description": "Suppliers paid in cash (below zero) and adjustments."
+          },
+          "received": {
+            "type": "string"
+          },
+          "returned": {
+            "type": "string",
+            "description": "Given back to customers."
           }
         }
       },
@@ -36463,7 +38124,7 @@
           },
           "key": {
             "type": "string",
-            "description": "`month_ended`, `earlier_closed`, `balanced`, `no_drafts`, `statement_lines`,\n`deliveries_invoiced`, `credit_notes_posted`, `write_offs_decided`, `vat_relief_decided` (blocking);\n`transfers_in_transit`, `written_off`, `stock_counts`,\n`stock_valuation` (for information)."
+            "description": "`month_ended`, `earlier_closed`, `balanced`, `no_drafts`, `statement_lines`,\n`deliveries_invoiced`, `credit_notes_posted`, `write_offs_decided`, `vat_relief_decided`,\n`branch_days_closed`, `items_explained`, `statement_balances` (blocking);\n`transfers_in_transit`, `written_off`, `stock_counts`,\n`stock_valuation` (for information)."
           },
           "label": {
             "type": "string"
@@ -36752,6 +38413,18 @@
           "user_id": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "CloseBranchDayRequest": {
+        "type": "object",
+        "required": [
+          "expected_version"
+        ],
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },
@@ -37530,6 +39203,38 @@
               "null"
             ],
             "format": "uuid"
+          }
+        }
+      },
+      "CountCashRequest": {
+        "type": "object",
+        "required": [
+          "branch_id",
+          "counted"
+        ],
+        "properties": {
+          "branch_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "counted": {
+            "type": "string",
+            "description": "What is in the till, KES.",
+            "example": "12500.00"
+          },
+          "day": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Today when not given."
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Needed when the day was counted before."
           }
         }
       },
@@ -41148,6 +42853,79 @@
           }
         }
       },
+      "DailyReconciliationDto": {
+        "type": "object",
+        "required": [
+          "day",
+          "branches",
+          "items"
+        ],
+        "properties": {
+          "branches": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BranchReconciliationDto"
+            }
+          },
+          "day": {
+            "type": "string",
+            "format": "date"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReconciliationItemDto"
+            },
+            "description": "Not explained first, then oldest first."
+          }
+        }
+      },
+      "DayBlockerDto": {
+        "type": "object",
+        "required": [
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "`NOT_COUNTED`, `EARLIER_DAY_OPEN`, `CASH_MOVED`, `DIFFERENCE_REASON`, `SAME_PERSON`,\n`TILL_DIFFERS`, `TILL_NOT_COMPARED` or `GULF_DIFFERS`."
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "DayCountDto": {
+        "type": "object",
+        "required": [
+          "counted",
+          "expected",
+          "counted_by_name",
+          "counted_at"
+        ],
+        "properties": {
+          "counted": {
+            "type": "string"
+          },
+          "counted_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "counted_by_name": {
+            "type": "string"
+          },
+          "expected": {
+            "type": "string"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "DecideVatClassRequest": {
         "type": "object",
         "description": "Approve, reject or withdraw a proposal.",
@@ -42940,6 +44718,27 @@
           "within_31_to_90_days",
           "short_dated"
         ]
+      },
+      "ExplainItemRequest": {
+        "type": "object",
+        "required": [
+          "kind",
+          "object_id",
+          "reason"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "description": "The open item's kind (not `no_customer`, which is matched or set aside)."
+          },
+          "object_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
       },
       "ExportFormatDto": {
         "type": "string",
@@ -46650,6 +48449,28 @@
           "words"
         ]
       },
+      "MatchTransferLineRequest": {
+        "type": "object",
+        "required": [
+          "expected_version",
+          "line_id",
+          "line_version"
+        ],
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "line_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "line_version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "MatchedOnDto": {
         "type": "string",
         "description": "Which text matched.",
@@ -46923,6 +48744,222 @@
           }
         }
       },
+      "MoneyTransferDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "code",
+          "kind",
+          "branch_id",
+          "branch_name",
+          "from_journal_id",
+          "from_name",
+          "from_cash",
+          "to_journal_id",
+          "to_name",
+          "amount",
+          "charge",
+          "sent_on",
+          "status",
+          "recorded_by_name",
+          "recorded_at",
+          "version",
+          "lines",
+          "suggestions"
+        ],
+        "properties": {
+          "amount": {
+            "type": "string"
+          },
+          "arrived_on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "branch_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "branch_name": {
+            "type": "string"
+          },
+          "cancel_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "charge": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string",
+            "example": "TRF-2026-00001"
+          },
+          "from_cash": {
+            "type": "boolean",
+            "description": "Cash has no statement: only the arrival is matched."
+          },
+          "from_journal_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "from_name": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`banking` (cash taken to the bank) or `transfer`."
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MoneyTransferLineDto"
+            },
+            "description": "The statement lines matched to it."
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "recorded_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "recorded_by_name": {
+            "type": "string"
+          },
+          "reference": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sent_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "status": {
+            "type": "string",
+            "description": "`in_transit`, `arrived` or `cancelled`."
+          },
+          "suggestions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MoneyTransferLineDto"
+            },
+            "description": "Open statement lines that may be it: finance confirms."
+          },
+          "to_journal_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "to_name": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "MoneyTransferLineDto": {
+        "type": "object",
+        "required": [
+          "side",
+          "line_id",
+          "line_version",
+          "date",
+          "reference",
+          "amount"
+        ],
+        "properties": {
+          "amount": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "details": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "line_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "line_version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "reference": {
+            "type": "string"
+          },
+          "side": {
+            "type": "string",
+            "description": "`out` or `in`."
+          }
+        }
+      },
+      "MoneyTransferRequest": {
+        "type": "object",
+        "required": [
+          "from_journal_id",
+          "to_journal_id",
+          "amount"
+        ],
+        "properties": {
+          "amount": {
+            "type": "string",
+            "description": "What arrives, KES."
+          },
+          "charge": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Taken on top of it; goes to Bank charges."
+          },
+          "day": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "from_journal_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reference": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The M-Pesa or bank reference: a statement line carrying it is matched by itself."
+          },
+          "to_journal_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "MonthFiguresDto": {
         "type": "object",
         "required": [
@@ -46936,7 +48973,10 @@
           "transfers_in_transit",
           "deliveries_not_invoiced",
           "deliveries_waiting_for_order",
-          "credit_notes_not_posted"
+          "credit_notes_not_posted",
+          "branch_days_open",
+          "items_unexplained",
+          "statement_balances_open"
         ],
         "properties": {
           "adjustments_not_posted": {
@@ -46946,6 +48986,11 @@
           "bills_not_posted": {
             "type": "integer",
             "format": "int64"
+          },
+          "branch_days_open": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Trading days of the month the branches have not closed."
           },
           "credit_notes_not_posted": {
             "type": "integer",
@@ -46979,6 +49024,11 @@
             "type": "integer",
             "format": "int64"
           },
+          "items_unexplained": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Reconciliation items of the month nobody explained."
+          },
           "later_closed": {
             "type": [
               "string",
@@ -46989,6 +49039,11 @@
           "runs_not_paid": {
             "type": "integer",
             "format": "int64"
+          },
+          "statement_balances_open": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Branch accounts not agreed with their statement's closing balance."
           },
           "statement_lines_open": {
             "type": "integer",
@@ -47168,6 +49223,44 @@
           },
           "reason": {
             "type": "string"
+          }
+        }
+      },
+      "NoteBranchDayRequest": {
+        "type": "object",
+        "description": "Values not sent stay as they are.",
+        "required": [
+          "expected_version"
+        ],
+        "properties": {
+          "difference_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expected_version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "gulf_explanation": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "till_explanation": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "till_stated": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Money in for the day as the till's own phone shows it, KES."
           }
         }
       },
@@ -56214,6 +58307,82 @@
           }
         }
       },
+      "ReconciliationItemDto": {
+        "type": "object",
+        "required": [
+          "kind",
+          "object_id",
+          "date",
+          "amount",
+          "reference"
+        ],
+        "properties": {
+          "amount": {
+            "type": "string"
+          },
+          "branch_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "branch_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "explained_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "explained_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "explanation": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "type": "string",
+            "description": "`no_customer`, `amount_differs`, `not_on_statement`, `code_used_twice`,\n`transfer_late`, `released_unpaid`, `not_invoiced` or `cash_with_driver`."
+          },
+          "object_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The statement line, payment, transfer, release, order or delivery stop."
+          },
+          "other_amount": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`amount_differs`: what Medina recorded."
+          },
+          "reference": {
+            "type": "string"
+          },
+          "who": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "RecountRequest": {
         "type": "object",
         "required": [
@@ -56296,6 +58465,22 @@
           "age",
           "insolvency"
         ]
+      },
+      "ReopenBranchDayRequest": {
+        "type": "object",
+        "required": [
+          "expected_version",
+          "reason"
+        ],
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
       },
       "ReorderRuleDto": {
         "type": "object",
@@ -60263,6 +62448,96 @@
           }
         }
       },
+      "StatementBalanceDto": {
+        "type": "object",
+        "required": [
+          "journal_id",
+          "journal_name",
+          "branch_name",
+          "ledger_balance",
+          "state"
+        ],
+        "properties": {
+          "branch_name": {
+            "type": "string"
+          },
+          "closing_balance": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "difference": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Statement less ledger, now."
+          },
+          "explanation": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "journal_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "journal_name": {
+            "type": "string"
+          },
+          "ledger_balance": {
+            "type": "string"
+          },
+          "recorded_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "recorded_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "type": "string",
+            "description": "`missing`, `agrees`, `explained` or `differs` (also when the ledger changed after the\nexplanation)."
+          }
+        }
+      },
+      "StatementBalanceRequest": {
+        "type": "object",
+        "required": [
+          "journal_id",
+          "month",
+          "closing_balance"
+        ],
+        "properties": {
+          "closing_balance": {
+            "type": "string",
+            "description": "What the statement says the account held at the end of the month, KES."
+          },
+          "explanation": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Needed when it is not what the ledger has."
+          },
+          "journal_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "month": {
+            "type": "string",
+            "description": "`YYYY-MM`."
+          }
+        }
+      },
       "StatementCustomerDto": {
         "type": "object",
         "required": [
@@ -60765,7 +63040,8 @@
           "suggested",
           "matched",
           "bounced",
-          "set_aside"
+          "set_aside",
+          "transfer"
         ]
       },
       "StatementRunCustomerDto": {
@@ -64086,6 +66362,27 @@
           "wording": {
             "type": "string",
             "description": "As first seen in the file."
+          }
+        }
+      },
+      "UnmatchTransferLineRequest": {
+        "type": "object",
+        "required": [
+          "expected_version",
+          "line_id",
+          "reason"
+        ],
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "line_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reason": {
+            "type": "string"
           }
         }
       },

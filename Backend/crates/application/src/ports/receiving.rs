@@ -8,7 +8,7 @@ use medina_domain::procurement::receipt::ReceiptStatus;
 use medina_domain::shared::amount::Decimal;
 use medina_domain::shared::ids::{
     BatchId, BranchId, GoodsReceiptId, LocationId, OrganizationId, PostingId, PurchaseOrderId,
-    QualityDecisionId, SkuId, UserId,
+    QualityDecisionId, QualityReviewId, SkuId, UserId,
 };
 use serde::{Deserialize, Serialize};
 use time::{Date, OffsetDateTime};
@@ -78,18 +78,27 @@ pub struct ReceiptLine {
     /// What the line put into quarantine, in base units (ordered plus bonus); 0 until posted.
     #[serde(default)]
     pub received_base_quantity: i64,
-    /// Released to `available` so far, in base units.
+    /// Released to `available` so far (from quarantine or from hold), in base units.
     #[serde(default)]
     pub released_base_quantity: i64,
-    /// Held as `damaged` or `expired` so far, in base units.
+    /// Held as `on_hold`, `damaged` or `expired` so far, in base units.
     #[serde(default)]
     pub held_base_quantity: i64,
+    /// Rejected so far (from quarantine or from hold), in base units.
+    #[serde(default)]
+    pub rejected_base_quantity: i64,
+    /// Put on hold (`on_hold`) and not yet released or rejected, in base units.
+    #[serde(default)]
+    pub on_hold_base_quantity: i64,
+    /// Still in quarantine from this line, waiting for a decision, in base units.
+    #[serde(default)]
+    pub in_quarantine_base_quantity: i64,
 }
 
 impl ReceiptLine {
     /// Still in quarantine from this line, waiting for a decision.
     pub fn undecided_base_quantity(&self) -> i64 {
-        self.received_base_quantity - self.released_base_quantity - self.held_base_quantity
+        self.in_quarantine_base_quantity
     }
 }
 
@@ -102,7 +111,10 @@ pub struct QualityDecision {
     pub receipt_line_no: i16,
     pub branch_id: BranchId,
     pub outcome: QualityOutcome,
-    /// `available` when released; `damaged` or `expired` when held.
+    /// `quarantine`, or `on_hold` for stock held earlier.
+    #[serde(default = "quarantine")]
+    pub from_bucket: StockBucket,
+    /// `available` when released; `on_hold`, `damaged` or `expired` when held; `rejected`.
     pub bucket: StockBucket,
     pub quantity: i64,
     pub unit_code: String,
@@ -112,6 +124,13 @@ pub struct QualityDecision {
     pub decided_by: UserId,
     #[serde(with = "time::serde::rfc3339")]
     pub decided_at: OffsetDateTime,
+    /// The review this decision confirmed (warehouse Phase 4), if any.
+    #[serde(default)]
+    pub review_id: Option<QualityReviewId>,
+}
+
+fn quarantine() -> StockBucket {
+    StockBucket::Quarantine
 }
 
 /// A decision as checked by the application; the store checks it against the line.
@@ -120,6 +139,8 @@ pub struct NewQualityDecision {
     pub receipt: GoodsReceiptId,
     pub line_no: i16,
     pub outcome: QualityOutcome,
+    /// `quarantine`, or `on_hold` to decide on stock held earlier.
+    pub from_bucket: StockBucket,
     pub bucket: StockBucket,
     pub quantity: i64,
     pub unit: UnitCode,

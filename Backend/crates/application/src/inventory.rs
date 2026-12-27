@@ -62,6 +62,13 @@ pub async fn post_stock<S: InventoryStore>(
 ) -> AppResult<Posting> {
     principal.require_at(posting_permission(posting.kind), posting.site)?;
     validate(posting)?;
+    // A quality decision posts its own bucket move (warehouse plan D6); none is made here.
+    if posting.source.kind == "quality_decision" {
+        return Err(AppError::field(
+            "source.kind",
+            "quality decisions are made on their goods receipt",
+        ));
+    }
     store.post(meta, posting).await
 }
 

@@ -307,20 +307,33 @@ async fn balances_follow_the_entries_and_sites_number_their_postings(pool: PgPoo
     l.post("receipt", &[(l.main_store, lot, "quarantine", 5)])
         .await
         .expect("receipt to quarantine");
+    // Releasing to available takes a quality decision (warehouse Phase 4); a hold does not.
+    let release = l
+        .post(
+            "bucket_move",
+            &[
+                (l.main_store, lot, "quarantine", -2),
+                (l.main_store, lot, "available", 2),
+            ],
+        )
+        .await
+        .expect_err("a release without a quality decision")
+        .to_string();
+    assert!(release.contains("only by a quality decision"), "{release}");
     l.post(
         "bucket_move",
         &[
             (l.main_store, lot, "quarantine", -2),
-            (l.main_store, lot, "available", 2),
+            (l.main_store, lot, "on_hold", 2),
         ],
     )
     .await
-    .expect("release");
-    assert_eq!(l.balance(l.main_store, lot, "available").await, Some(8));
+    .expect("hold");
+    assert_eq!(l.balance(l.main_store, lot, "on_hold").await, Some(2));
     assert_eq!(l.balance(l.main_store, lot, "quarantine").await, Some(3));
 
     // Taking everything leaves a zero balance, still traceable to its last posting.
-    l.post("issue", &[(l.main_store, lot, "available", -8)])
+    l.post("issue", &[(l.main_store, lot, "available", -6)])
         .await
         .expect("issue all");
     assert_eq!(l.balance(l.main_store, lot, "available").await, Some(0));

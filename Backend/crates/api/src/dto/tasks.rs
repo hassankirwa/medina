@@ -71,6 +71,7 @@ pub enum TaskTypeDto {
     /// approver at the selling branch) or a customer with overdue invoices (someone else with
     /// `customers.balance.override`). The id is the hold's.
     BalanceHold,
+    QualityReview,
 }
 
 impl From<TaskType> for TaskTypeDto {
@@ -99,6 +100,7 @@ impl From<TaskType> for TaskTypeDto {
             TaskType::PaymentPhone => Self::PaymentPhone,
             TaskType::StoppedSeller => Self::StoppedSeller,
             TaskType::BalanceHold => Self::BalanceHold,
+            TaskType::QualityReview => Self::QualityReview,
         }
     }
 }
@@ -129,6 +131,7 @@ impl From<TaskTypeDto> for TaskType {
             TaskTypeDto::PaymentPhone => Self::PaymentPhone,
             TaskTypeDto::StoppedSeller => Self::StoppedSeller,
             TaskTypeDto::BalanceHold => Self::BalanceHold,
+            TaskTypeDto::QualityReview => Self::QualityReview,
         }
     }
 }

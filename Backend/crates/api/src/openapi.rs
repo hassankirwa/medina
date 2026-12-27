@@ -10,9 +10,9 @@ use crate::routes::{
     credit_notes, customer_hub, customer_imports, customer_payments, customers, delivery_runs,
     finance, finance_settings, goods_receipts, health, imports, invoices, me, month_end,
     opening_invoices, payables, payment_accounts, payment_checker, payment_runs, pick_lists,
-    price_agreements, prices, pricing, products, purchase_orders, receivables, sales_orders,
-    scanning, search, statement_runs, statements, stock, supplier_bills, suppliers, tasks,
-    telesales, transfers, users, vat_relief, warehouse, write_offs,
+    price_agreements, prices, pricing, products, purchase_orders, receivables, receiving_qa,
+    sales_orders, scanning, search, statement_runs, statements, stock, supplier_bills, suppliers,
+    tasks, telesales, transfers, users, vat_relief, warehouse, write_offs,
 };
 
 struct BearerAuth;
@@ -80,6 +80,11 @@ impl Modify for BearerAuth {
         goods_receipts::list, goods_receipts::create, goods_receipts::get,
         goods_receipts::update, goods_receipts::post, goods_receipts::decide,
         goods_receipts::decisions,
+        receiving_qa::scan, receiving_qa::state, receiving_qa::witness,
+        receiving_qa::create_review, receiving_qa::list_reviews, receiving_qa::get_review,
+        receiving_qa::confirm_review, receiving_qa::refuse_review, receiving_qa::withdraw_review,
+        receiving_qa::queue, receiving_qa::report_exception, receiving_qa::list_exceptions,
+        receiving_qa::resolve_exception,
         transfers::list, transfers::create, transfers::get, transfers::update,
         transfers::step, transfers::dispatch, transfers::receive, transfers::resolve,
         sales_orders::list, sales_orders::create, sales_orders::get, sales_orders::replace,

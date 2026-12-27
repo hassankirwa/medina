@@ -75,10 +75,15 @@ pub enum TaskType {
     /// with overdue invoices, for someone else holding `customers.balance.override` there.
     /// `document_id` is the hold; `collection` says `cross_branch`, `overdue` or both.
     BalanceHold,
+    /// A QA release or rejection one person signed at a site running the Phase 4 flow
+    /// (warehouse plan 11.1), for a holder of `inventory.quality.confirm` there who neither
+    /// signed it nor drafted or posted the receipt. `document_id` is the goods receipt,
+    /// `line_no` its line and `collection` the review.
+    QualityReview,
 }
 
 impl TaskType {
-    pub const ALL: [TaskType; 23] = [
+    pub const ALL: [TaskType; 24] = [
         TaskType::PriceChange,
         TaskType::PriceAgreement,
         TaskType::CreditLimit,
@@ -102,6 +107,7 @@ impl TaskType {
         TaskType::PaymentPhone,
         TaskType::StoppedSeller,
         TaskType::BalanceHold,
+        TaskType::QualityReview,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -129,6 +135,7 @@ impl TaskType {
             Self::PaymentPhone => "payment_phone",
             Self::StoppedSeller => "stopped_seller",
             Self::BalanceHold => "balance_hold",
+            Self::QualityReview => "quality_review",
         }
     }
 }

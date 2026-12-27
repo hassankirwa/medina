@@ -1,8 +1,10 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { App } from "../../App";
 import { createMockSession } from "../../mocks/mockSession";
+import { branches } from "../../mocks/personas";
+import { enableMockReceivingQa } from "../../mocks/procurement";
 import { whatsappRecipients, type OrderDocument } from "./api";
 import { ISSUE_METHOD_LABEL } from "./labels";
 
@@ -201,14 +203,14 @@ describe("receiving and quality release", () => {
     signInAs("verifier", "/procurement/quarantine");
     const receipt = await screen.findByRole("region", { name: "GRN-00001" });
     expect(within(receipt).getByText("SYN-LOT-7", { exact: false })).toBeVisible();
-    await userEvent.click(within(receipt).getByRole("button", { name: "Release all" }));
+    await userEvent.click(await within(receipt).findByRole("button", { name: "Release all" }));
     expect(await screen.findByText("Nothing in quarantine")).toBeVisible();
   });
 
   it("asks for a reason to hold stock", async () => {
     signInAs("verifier", "/procurement/quarantine");
     const receipt = await screen.findByRole("region", { name: "GRN-00001" });
-    await userEvent.click(within(receipt).getByRole("button", { name: "Hold" }));
+    await userEvent.click(await within(receipt).findByRole("button", { name: "Hold" }));
     const dialog = await screen.findByRole("dialog");
     await userEvent.type(within(dialog).getByLabelText("Quantity"), "1");
     expect(within(dialog).getByRole("button", { name: "Hold" })).toBeDisabled();
@@ -216,6 +218,41 @@ describe("receiving and quality release", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Hold" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(await within(receipt).findByText("3 pack")).toBeVisible();
+  });
+});
+
+describe("two-person QA release (warehouse Phase 4)", () => {
+  it("has one person sign the release and another confirm it", async () => {
+    enableMockReceivingQa(branches.main.id);
+    signInAs("verifier", "/procurement/quarantine");
+    let receipt = await screen.findByRole("region", { name: "GRN-00001" });
+    const signRelease = await within(receipt).findByRole("button", { name: "Sign release" });
+    // The one-step release is gone at this site.
+    expect(within(receipt).queryByRole("button", { name: "Release all" })).toBeNull();
+    await userEvent.click(signRelease);
+    const dialog = await screen.findByRole("dialog");
+    const sign = within(dialog).getByRole("button", { name: "Sign" });
+    expect(sign).toBeDisabled();
+    for (const check of [
+      "No damage",
+      "Paperwork matches the delivery",
+      "Supplier licence valid",
+      "Checked against recalls",
+    ]) {
+      await userEvent.click(within(dialog).getByLabelText(check));
+    }
+    await userEvent.click(sign);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(await within(receipt).findByText(/waiting for a second person/)).toBeVisible();
+    // The signer cannot confirm their own release.
+    expect(within(receipt).queryByRole("button", { name: "Confirm" })).toBeNull();
+    expect(within(receipt).getByRole("button", { name: "Withdraw" })).toBeVisible();
+
+    cleanup();
+    signInAs("quality", "/procurement/quarantine");
+    receipt = await screen.findByRole("region", { name: "GRN-00001" });
+    await userEvent.click(await within(receipt).findByRole("button", { name: "Confirm" }));
+    expect(await screen.findByText("Nothing in quarantine")).toBeVisible();
   });
 });
 

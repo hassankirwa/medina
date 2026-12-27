@@ -19,6 +19,8 @@ import { useRecord, type Sku } from "../products/api";
 import { Loading } from "../products/ProductsShell";
 import { useProcurementAccess } from "./access";
 import { useDecide, useReceipts, type Receipt, type ReceiptLine } from "./api";
+import { ReviewDialog, ReviewList } from "./ReceivingQa";
+import { useReceivingState, type ReceivingState } from "./receivingQaApi";
 import { day, expiry, orderNumber, qty, receiptNumber } from "./labels";
 import { ProcurementShell } from "./ProcurementShell";
 import { lineFactor, waitingIn } from "./quantities";
@@ -78,8 +80,10 @@ export function QuarantinePage() {
 
 function QuarantineReceipt({ receipt: r, canDecide }: { receipt: Receipt; canDecide: boolean }) {
   const me = useCurrentMe();
-  const poster = r.posted_by === me.user_id;
+  // Whoever drafted or posted a receipt never decides on it.
+  const poster = r.posted_by === me.user_id || r.created_by === me.user_id;
   const waiting = r.lines.filter((l) => l.undecided_base_quantity > 0);
+  const qa = useReceivingState(r.id).data;
   return (
     <section className="glass p-5 sm:p-6" aria-label={receiptNumber(r.number)}>
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
@@ -99,12 +103,19 @@ function QuarantineReceipt({ receipt: r, canDecide }: { receipt: Receipt; canDec
       </div>
       {canDecide && poster && (
         <p className="mb-3 rounded-control bg-warning-50 px-3 py-2 text-sm text-warning">
-          You posted this receipt, so another verifier must release it.
+          You received this delivery, so another verifier must release it.
         </p>
       )}
       <ul className="divide-y divide-line">
         {waiting.map((l) => (
-          <QuarantineLine key={l.line_no} receipt={r} line={l} canDecide={canDecide && !poster} />
+          <QuarantineLine
+            key={l.line_no}
+            receipt={r}
+            line={l}
+            // Decisions wait until the site's flow is known (one step, or two people).
+            canDecide={canDecide && !poster && !!qa}
+            qa={qa?.receiving_qa ? qa : undefined}
+          />
         ))}
       </ul>
     </section>
@@ -115,14 +126,24 @@ function QuarantineLine({
   receipt,
   line: l,
   canDecide,
+  qa,
 }: {
   receipt: Receipt;
   line: ReceiptLine;
   canDecide: boolean;
+  /// The site runs the Phase 4 flow: a release or rejection is signed, then confirmed.
+  qa?: ReceivingState;
 }) {
   const decide = useDecide(receipt.id);
   const idem = useIdempotencyKey();
   const [dialog, setDialog] = useState<"release" | "hold" | null>(null);
+  const [signing, setSigning] = useState<"release" | "reject" | null>(null);
+  const reviews = qa?.reviews.filter((v) => v.receipt_line_no === l.line_no) ?? [];
+  const pending = reviews.filter((v) => v.status === "pending");
+  const cold = qa?.lines.find((p) => p.line_no === l.line_no)?.cold_chain ?? false;
+  const shortOpen = qa?.exceptions.some(
+    (x) => x.kind === "short_expiry" && x.receipt_line_no === l.line_no && x.status === "open",
+  );
   const inUnit = waitingIn(l);
 
   const releaseAll = () =>
@@ -159,7 +180,45 @@ function QuarantineLine({
           <span className="block text-ink-subtle">waiting</span>
         </span>
       </div>
-      {canDecide && (
+      {shortOpen && (
+        <p className="rounded-control bg-warning-50 px-3 py-2 text-sm text-warning">
+          Short expiry: released only once buying accepts it.
+        </p>
+      )}
+      {pending.length > 0 && <ReviewList receipt={receipt} reviews={pending} />}
+      {canDecide && qa && (
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={pending.length > 0}
+            onClick={() => setSigning("release")}
+          >
+            Sign release
+          </button>
+          <button
+            type="button"
+            className="btn btn-danger-outline"
+            disabled={pending.length > 0}
+            onClick={() => setSigning("reject")}
+          >
+            Reject
+          </button>
+          <button type="button" className="btn btn-outline" onClick={() => setDialog("hold")}>
+            Hold
+          </button>
+        </div>
+      )}
+      {signing && (
+        <ReviewDialog
+          kind={signing}
+          receipt={receipt}
+          line={l}
+          coldChain={cold}
+          onClose={() => setSigning(null)}
+        />
+      )}
+      {canDecide && !qa && (
         <div className="flex flex-wrap gap-2">
           {inUnit && (
             <button

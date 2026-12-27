@@ -25,7 +25,7 @@ use medina_domain::procurement::receipt::{
 use medina_domain::shared::amount::Decimal;
 use medina_domain::shared::ids::{
     BatchId, BranchId, GoodsReceiptId, LocationId, OrganizationId, PostingId, PurchaseOrderId,
-    QualityDecisionId, SkuId, UserId,
+    QualityDecisionId, QualityReviewId, SkuId, UserId,
 };
 use serde_json::json;
 use sqlx::postgres::PgRow;
@@ -47,13 +47,13 @@ pub const RECEIPT_SOURCE: &str = "goods_receipt";
 /// The ledger source kind of a quality release or hold (`quality_decisions_guard`).
 pub const DECISION_SOURCE: &str = "quality_decision";
 
-const DECISION_COLUMNS: &str = "id, goods_receipt_id, receipt_line_no, branch_id, \
-     outcome::text AS outcome, bucket::text AS bucket, quantity, unit_code, base_quantity, \
-     reason, posting_id, decided_by, decided_at";
+pub(crate) const DECISION_COLUMNS: &str = "id, goods_receipt_id, receipt_line_no, branch_id, \
+     outcome::text AS outcome, from_bucket::text AS from_bucket, bucket::text AS bucket, \
+     quantity, unit_code, base_quantity, reason, posting_id, decided_by, decided_at, review_id";
 
 /// A receipt line's base quantity into quarantine (the entry of the receipt's posting for its
 /// batch), and what was released and held since. `r` is the line, `g` its receipt.
-const LINE_QUALITY: &str = "\
+pub(crate) const LINE_QUALITY: &str = "\
     COALESCE((SELECT e.quantity FROM inventory_entries e
               WHERE e.posting_id = g.posting_id AND e.batch_id = r.batch_id
                 AND e.location_id = g.location_id AND e.bucket = 'quarantine'), 0)
@@ -63,7 +63,22 @@ const LINE_QUALITY: &str = "\
                 AND d.outcome = 'release'), 0)::bigint AS released_base_quantity,
     COALESCE((SELECT sum(d.base_quantity) FROM quality_decisions d
               WHERE d.goods_receipt_id = r.goods_receipt_id AND d.receipt_line_no = r.line_no
-                AND d.outcome = 'hold'), 0)::bigint AS held_base_quantity";
+                AND d.outcome = 'hold'), 0)::bigint AS held_base_quantity,
+    COALESCE((SELECT sum(d.base_quantity) FROM quality_decisions d
+              WHERE d.goods_receipt_id = r.goods_receipt_id AND d.receipt_line_no = r.line_no
+                AND d.outcome = 'reject'), 0)::bigint AS rejected_base_quantity,
+    COALESCE((SELECT sum(CASE WHEN d.from_bucket = 'on_hold' THEN -d.base_quantity
+                              WHEN d.bucket = 'on_hold' THEN d.base_quantity ELSE 0 END)
+              FROM quality_decisions d
+              WHERE d.goods_receipt_id = r.goods_receipt_id AND d.receipt_line_no = r.line_no),
+             0)::bigint AS on_hold_base_quantity,
+    (COALESCE((SELECT e.quantity FROM inventory_entries e
+               WHERE e.posting_id = g.posting_id AND e.batch_id = r.batch_id
+                 AND e.location_id = g.location_id AND e.bucket = 'quarantine'), 0)
+     - COALESCE((SELECT sum(d.base_quantity) FROM quality_decisions d
+                  WHERE d.goods_receipt_id = r.goods_receipt_id AND d.receipt_line_no = r.line_no
+                    AND d.from_bucket = 'quarantine'), 0))::bigint
+        AS in_quarantine_base_quantity";
 
 const RECEIPT_COLUMNS: &str = "id, number, purchase_order_id, branch_id, location_id, \
      supplier_document, received_on, notes, status::text AS status, posting_id, posted_by, \
@@ -123,18 +138,24 @@ fn line_row(row: &PgRow) -> AppResult<ReceiptLine> {
         received_base_quantity: row.try_get("received_base_quantity").map_err(db)?,
         released_base_quantity: row.try_get("released_base_quantity").map_err(db)?,
         held_base_quantity: row.try_get("held_base_quantity").map_err(db)?,
+        rejected_base_quantity: row.try_get("rejected_base_quantity").map_err(db)?,
+        on_hold_base_quantity: row.try_get("on_hold_base_quantity").map_err(db)?,
+        in_quarantine_base_quantity: row.try_get("in_quarantine_base_quantity").map_err(db)?,
     })
 }
 
-fn decision_row(row: &PgRow) -> AppResult<QualityDecision> {
+pub(crate) fn decision_row(row: &PgRow) -> AppResult<QualityDecision> {
     let outcome: String = row.try_get("outcome").map_err(db)?;
     let bucket: String = row.try_get("bucket").map_err(db)?;
+    let from_bucket: String = row.try_get("from_bucket").map_err(db)?;
+    let review: Option<Uuid> = row.try_get("review_id").map_err(db)?;
     Ok(QualityDecision {
         id: QualityDecisionId::from_uuid(row.try_get("id").map_err(db)?),
         goods_receipt_id: GoodsReceiptId::from_uuid(row.try_get("goods_receipt_id").map_err(db)?),
         receipt_line_no: row.try_get("receipt_line_no").map_err(db)?,
         branch_id: BranchId::from_uuid(row.try_get("branch_id").map_err(db)?),
         outcome: outcome.parse().map_err(AppError::internal)?,
+        from_bucket: from_bucket.parse().map_err(AppError::internal)?,
         bucket: bucket.parse().map_err(AppError::internal)?,
         quantity: row.try_get("quantity").map_err(db)?,
         unit_code: row.try_get("unit_code").map_err(db)?,
@@ -143,6 +164,7 @@ fn decision_row(row: &PgRow) -> AppResult<QualityDecision> {
         posting_id: PostingId::from_uuid(row.try_get("posting_id").map_err(db)?),
         decided_by: UserId::from_uuid(row.try_get("decided_by").map_err(db)?),
         decided_at: row.try_get("decided_at").map_err(db)?,
+        review_id: review.map(QualityReviewId::from_uuid),
     })
 }
 
@@ -312,7 +334,7 @@ async fn write_charges(
     Ok(())
 }
 
-async fn load_receipt(
+pub(crate) async fn load_receipt(
     conn: &mut PgConnection,
     org: OrganizationId,
     id: GoodsReceiptId,
@@ -366,9 +388,10 @@ async fn check_location(
     site: BranchId,
     location: LocationId,
 ) -> AppResult<()> {
-    let row: Option<(Uuid, String, bool)> = sqlx::query_as(
-        "SELECT branch_id, location_type::text, active FROM locations
-         WHERE organization_id = $1 AND id = $2",
+    let row: Option<(Uuid, String, bool, String, bool)> = sqlx::query_as(
+        "SELECT branch_id, location_type::text, active, zone_type,
+                site_flag_on(branch_id, 'receiving_qa')
+         FROM locations WHERE organization_id = $1 AND id = $2",
     )
     .bind(org.as_uuid())
     .bind(location.as_uuid())
@@ -378,13 +401,20 @@ async fn check_location(
     let bad = |message: &str| Err(AppError::field("location_id", message));
     match row {
         None => bad("no such location"),
-        Some((branch, _, _)) if branch != site.as_uuid() => {
+        Some((branch, ..)) if branch != site.as_uuid() => {
             bad("not a location of the order's receiving site")
         }
-        Some((_, _, false)) => bad("the location is inactive"),
-        Some((_, kind, _)) if kind == "transit" => bad("goods are not received into transit"),
-        Some((_, kind, _)) if kind == "dispatch" => {
+        Some((_, _, false, ..)) => bad("the location is inactive"),
+        Some((_, kind, ..)) if kind == "transit" => bad("goods are not received into transit"),
+        Some((_, kind, ..)) if kind == "dispatch" => {
             bad("goods are not received into dispatch staging")
+        }
+        // Warehouse plan Phase 4: received stock waits in receiving, quarantine, the cold
+        // room's quarantine shelf or unexpected goods (11.1 steps 1-2).
+        Some((_, _, _, zone, true))
+            if !matches!(zone.as_str(), "receiving" | "quarantine" | "cold" | "hold") =>
+        {
+            bad("at this site goods are received into a receiving, quarantine, cold or hold zone")
         }
         Some(_) => Ok(()),
     }
@@ -486,6 +516,201 @@ fn receipt_audit(r: &GoodsReceipt) -> serde_json::Value {
         "received_on": r.received_on.to_string(), "notes": r.notes, "status": r.status,
         "lines": r.lines, "landed_costs": r.landed_costs, "version": r.version,
     })
+}
+
+/// `quantity` of `unit` in the SKU's base units, converted as the ledger will.
+pub(crate) async fn to_base(
+    conn: &mut PgConnection,
+    org: OrganizationId,
+    sku: SkuId,
+    unit: &UnitCode,
+    quantity: i64,
+) -> AppResult<i64> {
+    let base_unit: String =
+        sqlx::query_scalar("SELECT base_unit FROM skus WHERE organization_id = $1 AND id = $2")
+            .bind(org.as_uuid())
+            .bind(sku.as_uuid())
+            .fetch_one(&mut *conn)
+            .await
+            .map_err(db)?;
+    let approved = super::catalogue::approved_uom(conn, org, sku, unit.as_str())
+        .await?
+        .map(|uom| ApprovedUnit {
+            base_unit: base_unit.clone(),
+            uom,
+        });
+    let factor = line_factor(
+        0,
+        PostingKind::BucketMove,
+        &base_unit,
+        unit.as_str(),
+        approved.as_ref(),
+        quantity.unsigned_abs(),
+    )
+    .map_err(decision_field)?;
+    i64::try_from(factor.base_quantity).map_err(AppError::internal)
+}
+
+/// One quality decision inside the caller's transaction, the receipt locked: the checks, the
+/// bucket move out of quarantine or hold, the decision row and its audit event. `review` is
+/// the review a second person confirms (warehouse Phase 4).
+pub(crate) async fn decide_in(
+    conn: &mut PgConnection,
+    meta: &CommandMeta,
+    user: UserId,
+    receipt: &GoodsReceipt,
+    new: &NewQualityDecision,
+    review: Option<QualityReviewId>,
+) -> AppResult<QualityDecision> {
+    let org = meta.organization_id;
+    if receipt.status != ReceiptStatus::Posted {
+        return Err(AppError::InvalidState(format!(
+            "goods receipt {} is not posted; only posted stock is in quarantine",
+            receipt.number
+        )));
+    }
+    // Receiving clerk records, verifier checks (ADR 0013 §4); whoever drafted it too (D22).
+    if receipt.posted_by == Some(user) || receipt.created_by == user {
+        return Err(AppError::SelfApproval);
+    }
+    let line = receipt
+        .lines
+        .iter()
+        .find(|l| l.line_no == new.line_no)
+        .ok_or(AppError::NotFound("goods receipt line"))?;
+    let batch = line
+        .batch_id
+        .ok_or_else(|| AppError::internal("a posted receipt line has no batch"))?;
+    if new.bucket == StockBucket::Expired {
+        let expired: Option<bool> = sqlx::query_scalar("SELECT batch_expired($1, $2)")
+            .bind(batch.as_uuid())
+            .bind(receipt.branch_id.as_uuid())
+            .fetch_one(&mut *conn)
+            .await
+            .map_err(db)?;
+        if expired != Some(true) {
+            return Err(AppError::field(
+                "bucket",
+                "the batch has not expired at this site; hold it as damaged",
+            ));
+        }
+    }
+    // Converted as the ledger will, so a line with too little left is refused as such.
+    let base = to_base(conn, org, line.sku_id, &new.unit, new.quantity).await?;
+    match new.from_bucket {
+        StockBucket::OnHold => {
+            decide(line.on_hold_base_quantity, 0, base).map_err(|e| AppError::Precondition {
+                code: "OVER_RELEASE",
+                message: format!(
+                    "receipt line {} has {} base units on hold; {} is too many",
+                    line.line_no, e.received, e.asked
+                ),
+            })?;
+        }
+        _ => {
+            let decided = line.received_base_quantity - line.in_quarantine_base_quantity;
+            decide(line.received_base_quantity, decided, base)
+                .map_err(|e| over_decision(line.line_no, e))?;
+        }
+    }
+    let id = QualityDecisionId::new();
+    let move_line = |bucket: StockBucket, quantity: i64| PostingLine {
+        location_id: receipt.location_id,
+        sku_id: line.sku_id,
+        batch: BatchRef::Id(batch),
+        bucket,
+        quantity,
+        unit: new.unit.clone(),
+    };
+    let posting = NewPosting {
+        site: receipt.branch_id,
+        kind: PostingKind::BucketMove,
+        source: PostingSource {
+            kind: DECISION_SOURCE.into(),
+            id: id.as_uuid(),
+        },
+        reason: new.reason.clone(),
+        lines: vec![
+            move_line(new.from_bucket, -new.quantity),
+            move_line(new.bucket, new.quantity),
+        ],
+    };
+    validate(&posting).map_err(decision_field)?;
+    let posted = post_in(&mut *conn, meta, user, &posting)
+        .await
+        .map_err(decision_field)?;
+    let moved = posted
+        .lines
+        .iter()
+        .find(|l| l.bucket == new.from_bucket)
+        .map(|l| -l.quantity);
+    if moved != Some(base) {
+        return Err(AppError::internal(
+            "the ledger converted a decision differently",
+        ));
+    }
+    sqlx::query(
+        "INSERT INTO quality_decisions (id, organization_id, branch_id, goods_receipt_id,
+             receipt_line_no, outcome, from_bucket, bucket, quantity, unit_code, base_quantity,
+             reason, posting_id, decided_by, review_id)
+         VALUES ($1, $2, $3, $4, $5, $6::quality_outcome, $7::stock_bucket, $8::stock_bucket,
+             $9, $10, $11, $12, $13, $14, $15)",
+    )
+    .bind(id.as_uuid())
+    .bind(org.as_uuid())
+    .bind(receipt.branch_id.as_uuid())
+    .bind(receipt.id.as_uuid())
+    .bind(line.line_no)
+    .bind(new.outcome.as_str())
+    .bind(new.from_bucket.as_str())
+    .bind(new.bucket.as_str())
+    .bind(new.quantity)
+    .bind(new.unit.as_str())
+    .bind(base)
+    .bind(new.reason.as_deref())
+    .bind(posted.id.as_uuid())
+    .bind(user.as_uuid())
+    .bind(review.map(|r| r.as_uuid()))
+    .execute(&mut *conn)
+    .await
+    .map_err(|e| match constraint(&e) {
+        Some((_, name)) if name.ends_with("_not_receiver") || name.ends_with("_two_people") => {
+            AppError::SelfApproval
+        }
+        _ => db(e),
+    })?;
+    let decision = sqlx::query(AssertSqlSafe(format!(
+        "SELECT {DECISION_COLUMNS} FROM quality_decisions WHERE id = $1"
+    )))
+    .bind(id.as_uuid())
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)
+    .and_then(|row| decision_row(&row))?;
+    audit_meta(
+        &mut *conn,
+        meta,
+        AuditEntry {
+            action: match new.outcome {
+                QualityOutcome::Release => "inventory.quality.released",
+                QualityOutcome::Hold => "inventory.quality.held",
+                QualityOutcome::Reject => "inventory.quality.rejected",
+            },
+            object_type: "goods_receipt",
+            object_id: Some(receipt.id.as_uuid()),
+            reason: new.reason.as_deref(),
+            changes: json!({
+                "decision_id": id, "receipt_line_no": line.line_no,
+                "from_bucket": new.from_bucket.as_str(),
+                "bucket": new.bucket.as_str(), "quantity": new.quantity,
+                "unit_code": new.unit.as_str(), "base_quantity": base,
+                "posting_id": posted.id, "site_seq": posted.site_seq,
+                "review_id": review,
+            }),
+        },
+    )
+    .await?;
+    Ok(decision)
 }
 
 impl GoodsReceiptStore for PgDirectory {
@@ -775,6 +1000,7 @@ impl GoodsReceiptStore for PgDirectory {
         }
         // Costed while still a draft: line costs are written once, by the posting.
         cost_receipt(&mut tx, meta, user, &receipt, &prices, &posted).await?;
+        super::receiving_qa::before_post(&mut tx, user, &receipt).await?;
         sqlx::query(
             "UPDATE goods_receipts SET status = 'posted', posting_id = $3, posted_by = $4,
                  posted_at = now(), version = version + 1, updated_at = now()
@@ -790,6 +1016,7 @@ impl GoodsReceiptStore for PgDirectory {
         let after = load_receipt(&mut tx, org, id, false)
             .await?
             .ok_or_else(|| AppError::internal("goods receipt vanished"))?;
+        super::receiving_qa::after_post(&mut tx, meta, user, &after).await?;
         audit_meta(
             &mut tx,
             meta,
@@ -855,8 +1082,7 @@ impl GoodsReceiptStore for PgDirectory {
                AND ($7::boolean IS NULL OR (status = 'posted' AND $7 = EXISTS (
                     SELECT 1 FROM (SELECT {LINE_QUALITY} FROM goods_receipt_lines r
                                    WHERE r.goods_receipt_id = g.id) q
-                    WHERE q.received_base_quantity
-                          > q.released_base_quantity + q.held_base_quantity)))
+                    WHERE q.in_quarantine_base_quantity > 0 OR q.on_hold_base_quantity > 0)))
              ORDER BY number DESC LIMIT $6"
         )))
         .bind(organization.as_uuid())
@@ -909,152 +1135,17 @@ impl GoodsReceiptStore for PgDirectory {
         let receipt = load_receipt(&mut tx, org, new.receipt, true)
             .await?
             .ok_or(AppError::NotFound("goods receipt"))?;
-        if receipt.status != ReceiptStatus::Posted {
-            return Err(AppError::InvalidState(format!(
-                "goods receipt {} is not posted; only posted stock is in quarantine",
-                receipt.number
-            )));
-        }
-        // Receiving clerk records, verifier checks (ADR 0013 §4).
-        if receipt.posted_by == Some(user) {
-            return Err(AppError::SelfApproval);
-        }
-        let line = receipt
-            .lines
-            .iter()
-            .find(|l| l.line_no == new.line_no)
-            .ok_or(AppError::NotFound("goods receipt line"))?;
-        let batch = line
-            .batch_id
-            .ok_or_else(|| AppError::internal("a posted receipt line has no batch"))?;
-        if new.bucket == StockBucket::Expired {
-            let expired: Option<bool> = sqlx::query_scalar("SELECT batch_expired($1, $2)")
-                .bind(batch.as_uuid())
-                .bind(receipt.branch_id.as_uuid())
-                .fetch_one(&mut *tx)
-                .await
-                .map_err(db)?;
-            if expired != Some(true) {
-                return Err(AppError::field(
-                    "bucket",
-                    "the batch has not expired at this site; hold it as damaged",
-                ));
-            }
-        }
-        // Converted as the ledger will, so a line with too little left is refused as such.
-        let base_unit: String =
-            sqlx::query_scalar("SELECT base_unit FROM skus WHERE organization_id = $1 AND id = $2")
-                .bind(org.as_uuid())
-                .bind(line.sku_id.as_uuid())
-                .fetch_one(&mut *tx)
-                .await
-                .map_err(db)?;
-        let approved = super::catalogue::approved_uom(&mut tx, org, line.sku_id, new.unit.as_str())
-            .await?
-            .map(|uom| ApprovedUnit {
-                base_unit: base_unit.clone(),
-                uom,
+        if new.outcome != QualityOutcome::Hold
+            && super::receiving_qa::flag_on(&mut tx, receipt.branch_id).await?
+        {
+            return Err(AppError::Precondition {
+                code: "SECOND_PERSON_REQUIRED",
+                message: "at this site a release or rejection is signed with the QA checklist \
+                          and confirmed by a second person"
+                    .into(),
             });
-        let factor = line_factor(
-            0,
-            PostingKind::BucketMove,
-            &base_unit,
-            new.unit.as_str(),
-            approved.as_ref(),
-            new.quantity.unsigned_abs(),
-        )
-        .map_err(decision_field)?;
-        let base = i64::try_from(factor.base_quantity).map_err(AppError::internal)?;
-        let decided = line.released_base_quantity + line.held_base_quantity;
-        decide(line.received_base_quantity, decided, base)
-            .map_err(|e| over_decision(line.line_no, e))?;
-        let id = QualityDecisionId::new();
-        let move_line = |bucket: StockBucket, quantity: i64| PostingLine {
-            location_id: receipt.location_id,
-            sku_id: line.sku_id,
-            batch: BatchRef::Id(batch),
-            bucket,
-            quantity,
-            unit: new.unit.clone(),
-        };
-        let posting = NewPosting {
-            site: receipt.branch_id,
-            kind: PostingKind::BucketMove,
-            source: PostingSource {
-                kind: DECISION_SOURCE.into(),
-                id: id.as_uuid(),
-            },
-            reason: new.reason.clone(),
-            lines: vec![
-                move_line(StockBucket::Quarantine, -new.quantity),
-                move_line(new.bucket, new.quantity),
-            ],
-        };
-        validate(&posting).map_err(decision_field)?;
-        let posted = post_in(&mut tx, meta, user, &posting)
-            .await
-            .map_err(decision_field)?;
-        let moved = posted
-            .lines
-            .iter()
-            .find(|l| l.bucket == StockBucket::Quarantine)
-            .map(|l| -l.quantity);
-        if moved != Some(base) {
-            return Err(AppError::internal(
-                "the ledger converted a decision differently",
-            ));
         }
-        sqlx::query(
-            "INSERT INTO quality_decisions (id, organization_id, branch_id, goods_receipt_id,
-                 receipt_line_no, outcome, bucket, quantity, unit_code, base_quantity, reason,
-                 posting_id, decided_by)
-             VALUES ($1, $2, $3, $4, $5, $6::quality_outcome, $7::stock_bucket, $8, $9, $10,
-                 $11, $12, $13)",
-        )
-        .bind(id.as_uuid())
-        .bind(org.as_uuid())
-        .bind(receipt.branch_id.as_uuid())
-        .bind(receipt.id.as_uuid())
-        .bind(line.line_no)
-        .bind(new.outcome.as_str())
-        .bind(new.bucket.as_str())
-        .bind(new.quantity)
-        .bind(new.unit.as_str())
-        .bind(base)
-        .bind(new.reason.as_deref())
-        .bind(posted.id.as_uuid())
-        .bind(user.as_uuid())
-        .execute(&mut *tx)
-        .await
-        .map_err(db)?;
-        let decision = sqlx::query(AssertSqlSafe(format!(
-            "SELECT {DECISION_COLUMNS} FROM quality_decisions WHERE id = $1"
-        )))
-        .bind(id.as_uuid())
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(db)
-        .and_then(|row| decision_row(&row))?;
-        audit_meta(
-            &mut tx,
-            meta,
-            AuditEntry {
-                action: match new.outcome {
-                    QualityOutcome::Release => "inventory.quality.released",
-                    QualityOutcome::Hold => "inventory.quality.held",
-                },
-                object_type: "goods_receipt",
-                object_id: Some(receipt.id.as_uuid()),
-                reason: new.reason.as_deref(),
-                changes: json!({
-                    "decision_id": id, "receipt_line_no": line.line_no,
-                    "bucket": new.bucket.as_str(), "quantity": new.quantity,
-                    "unit_code": new.unit.as_str(), "base_quantity": base,
-                    "posting_id": posted.id, "site_seq": posted.site_seq,
-                }),
-            },
-        )
-        .await?;
+        let decision = decide_in(&mut tx, meta, user, &receipt, new, None).await?;
         complete(&mut tx, meta, SCOPE, &decision).await?;
         commit_ledger(tx).await?;
         Ok(decision)

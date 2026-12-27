@@ -654,7 +654,7 @@ async fn postings_never_take_reserved_stock(pool: PgPool) {
                 s.store,
                 s.sku,
                 BatchRef::Id(batch),
-                StockBucket::Quarantine,
+                StockBucket::OnHold,
                 1,
                 "strip",
             ),

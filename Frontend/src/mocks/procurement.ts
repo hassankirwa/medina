@@ -17,6 +17,7 @@ type OrderLine = Schemas["PurchaseOrderLineDto"];
 type Receipt = Schemas["GoodsReceiptDto"];
 type ReceiptLine = Schemas["ReceiptLineDto"];
 type Decision = Schemas["QualityDecisionDto"];
+type Review = Schemas["QualityReviewDto"];
 type Location = Schemas["LocationDto"];
 type OrderDocument = Schemas["PurchaseOrderDocumentDto"];
 type OrderEmail = Schemas["OrderEmailDto"];
@@ -37,6 +38,10 @@ interface Store {
   orders: Map<string, Order>;
   receipts: Map<string, Receipt>;
   decisions: Decision[];
+  /** QA sign-offs waiting for, or closed by, a second person (warehouse Phase 4). */
+  reviews: Review[];
+  /** Branches running the Phase 4 receiving and QA flow (`receiving_qa`). */
+  qaBranches: Set<string>;
   locations: Location[];
   keys: Map<string, object>;
   /** Emails "sent" with an order's PDF, newest last. */
@@ -74,6 +79,8 @@ function seed(): Store {
     orders: new Map(),
     receipts: new Map(),
     decisions: [],
+    reviews: [],
+    qaBranches: new Set(),
     locations: [
       location(branches.main, "MAIN.WH", "Main warehouse"),
       location(branches.mombasa, "MSA.ST", "Mombasa store"),
@@ -302,6 +309,8 @@ function receiptLines(order: Order, lines: Schemas["ReceiptLineRequest"][]): Rec
       received_base_quantity: 0,
       released_base_quantity: 0,
       held_base_quantity: 0,
+      rejected_base_quantity: 0,
+      on_hold_base_quantity: 0,
       undecided_base_quantity: 0,
     };
   });
@@ -369,6 +378,11 @@ db = seed();
 
 export function resetProcurement(): void {
   db = seed();
+}
+
+/** Switches the Phase 4 receiving and QA flow on at a branch (tests and demos). */
+export function enableMockReceivingQa(branchId: string): void {
+  db.qaBranches.add(branchId);
 }
 
 /** The suppliers, and the posted receipts with their orders, for the supplier bills mock. */
@@ -1221,6 +1235,152 @@ export const procurementHandlers = [
     return HttpResponse.json(r);
   }),
 
+  // ------------------------------------------------ receiving, quarantine and QA (Phase 4)
+
+  http.get("*/api/v1/goods-receipts/:id/receiving", ({ request, params }) => {
+    const me = who(request);
+    if (!me || !can(me, "procurement.po.read"))
+      return err(403, "FORBIDDEN", "You can't see receipts.");
+    const r = db.receipts.get(params.id as string);
+    if (!r) return err(404, "NOT_FOUND", "Receipt not found.");
+    const cold = r.location_code === "MAIN.COLD";
+    return HttpResponse.json({
+      receiving_qa: db.qaBranches.has(r.branch_id),
+      lines: r.lines.map((l) => ({ line_no: l.line_no, cold_chain: cold, controlled: false })),
+      witness: null,
+      handling_units: [],
+      exceptions: [],
+      reviews: db.reviews.filter((v) => v.goods_receipt_id === r.id),
+    } satisfies Schemas["ReceivingStateDto"]);
+  }),
+
+  http.post("*/api/v1/goods-receipts/:id/scans", ({ request, params }) => {
+    const me = who(request);
+    const r = db.receipts.get(params.id as string);
+    if (!r) return err(404, "NOT_FOUND", "Receipt not found.");
+    if (!me || !can(me, "inventory.receive.post", r.branch_id))
+      return err(403, "FORBIDDEN", "You can't receive here.");
+    if (!db.qaBranches.has(r.branch_id))
+      return err(409, "RECEIVING_QA_OFF", "This site does not scan deliveries yet.");
+    return err(409, "NOT_SUPPORTED", "Scanning is not simulated in mock mode.");
+  }),
+
+  http.post("*/api/v1/goods-receipts/:id/quality-reviews", async ({ request, params }) => {
+    const me = who(request);
+    const r = db.receipts.get(params.id as string);
+    if (!r) return err(404, "NOT_FOUND", "Receipt not found.");
+    if (!me || !can(me, "inventory.quality.release", r.branch_id))
+      return err(403, "FORBIDDEN", "You can't sign QA here.");
+    if (me.user_id === r.created_by || me.user_id === r.posted_by)
+      return err(403, "SELF_APPROVAL", "Whoever received a delivery does not sign its QA.");
+    const body = (await request.json()) as Schemas["QualityReviewRequest"];
+    const line = r.lines.find((l) => l.line_no === body.line_no);
+    if (!line) return err(404, "NOT_FOUND", "Line not found.");
+    const checked =
+      body.damage_ok && body.paperwork_ok && body.supplier_licence_ok && body.recall_checked;
+    if (body.outcome === "release" && !checked)
+      return err(409, "CHECKLIST_INCOMPLETE", "A release passes every check of the list.");
+    if (
+      body.outcome === "release" &&
+      r.location_code === "MAIN.COLD" &&
+      body.cold_logger !== "pass"
+    )
+      return err(409, "COLD_LOGGER_REQUIRED", "A cold delivery needs a passed logger.");
+    if (
+      db.reviews.some(
+        (v) =>
+          v.goods_receipt_id === r.id &&
+          v.receipt_line_no === line.line_no &&
+          v.status === "pending",
+      )
+    )
+      return err(409, "REVIEW_PENDING", "A review of this line already waits.");
+    const unit = body.unit_code ?? line.unit_code;
+    const factor =
+      unit === line.unit_code
+        ? line.received_base_quantity / (line.quantity + line.bonus_quantity)
+        : 1;
+    const v: Review = {
+      id: nextId(),
+      branch_id: r.branch_id,
+      goods_receipt_id: r.id,
+      receipt_number: r.number,
+      receipt_line_no: line.line_no,
+      sku_id: line.sku_id,
+      stock_code: line.stock_code,
+      sku_label: line.sku_label,
+      lot_number: line.lot_number,
+      outcome: body.outcome,
+      from_bucket: "quarantine",
+      quantity: body.quantity,
+      unit_code: unit,
+      base_quantity: body.quantity * factor,
+      reason: body.reason ?? null,
+      damage_ok: body.damage_ok,
+      paperwork_ok: body.paperwork_ok,
+      supplier_licence_ok: body.supplier_licence_ok,
+      recall_checked: body.recall_checked,
+      cold_logger: body.cold_logger ?? null,
+      cold_reading: body.cold_reading ?? null,
+      status: "pending",
+      reviewed_by: me.user_id,
+      reviewed_by_name: nameOf(me.user_id),
+      reviewed_at: new Date().toISOString(),
+      closed_by: null,
+      closed_by_name: null,
+      closed_at: null,
+      close_note: null,
+      decision_id: null,
+      version: 1,
+    };
+    db.reviews.push(v);
+    return HttpResponse.json(v, { status: 201 });
+  }),
+
+  http.post("*/api/v1/quality-reviews/:id/:action", async ({ request, params }) => {
+    const me = who(request);
+    const v = db.reviews.find((x) => x.id === params.id);
+    if (!v) return err(404, "NOT_FOUND", "Review not found.");
+    const r = db.receipts.get(v.goods_receipt_id)!;
+    const body = (await request.json()) as Schemas["CloseReviewRequest"];
+    const action = params.action as string;
+    if (!me) return err(403, "FORBIDDEN", "Sign in.");
+    if (v.status !== "pending") return err(409, "INVALID_STATE", "Already closed.");
+    if (body.version !== v.version) return err(409, "VERSION_CONFLICT", "Changed by someone.");
+    if (action === "withdraw") {
+      if (me.user_id !== v.reviewed_by) return err(403, "FORBIDDEN", "Not yours to withdraw.");
+      v.status = "withdrawn";
+    } else {
+      if (!can(me, "inventory.quality.confirm", r.branch_id))
+        return err(403, "FORBIDDEN", "You can't confirm QA here.");
+      if ([v.reviewed_by, r.created_by, r.posted_by].includes(me.user_id))
+        return err(403, "SELF_APPROVAL", "A second person confirms.");
+      if (action === "refuse") {
+        if (!body.note?.trim())
+          return err(422, "VALIDATION_FAILED", "Say why.", [
+            { field: "note", message: "Say why." },
+          ]);
+        v.status = "refused";
+        v.close_note = body.note.trim();
+      } else {
+        const line = r.lines.find((l) => l.line_no === v.receipt_line_no)!;
+        line.undecided_base_quantity -= v.base_quantity;
+        if (v.outcome === "release") line.released_base_quantity += v.base_quantity;
+        else line.rejected_base_quantity += v.base_quantity;
+        v.status = "confirmed";
+        v.decision_id = nextId();
+      }
+      v.closed_by = me.user_id;
+      v.closed_by_name = nameOf(me.user_id);
+      v.closed_at = new Date().toISOString();
+    }
+    v.version += 1;
+    return HttpResponse.json(v);
+  }),
+
+  http.get("*/api/v1/quality-queue", () => HttpResponse.json({ items: [] })),
+  http.get("*/api/v1/receiving-exceptions", () => HttpResponse.json({ items: [] })),
+
   http.get("*/api/v1/goods-receipts/:id/decisions", ({ request, params }) => {
     const me = who(request);
     if (!me || !can(me, "procurement.po.read"))
@@ -1269,6 +1429,8 @@ export const procurementHandlers = [
       receipt_line_no: line.line_no,
       branch_id: r.branch_id,
       outcome: body.outcome,
+      from_bucket: "quarantine",
+      review_id: null,
       bucket: body.outcome === "release" ? "available" : (body.bucket ?? "damaged"),
       quantity: body.quantity,
       unit_code: unit,

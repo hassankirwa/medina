@@ -507,7 +507,7 @@ async fn receipts_by_pack_record_the_lot_and_issues_need_a_sale_unit(pool: PgPoo
                     s.store,
                     s.sku,
                     BatchRef::Id(batch),
-                    StockBucket::Quarantine,
+                    StockBucket::OnHold,
                     20,
                     "capsule",
                 ),
@@ -517,7 +517,7 @@ async fn receipts_by_pack_record_the_lot_and_issues_need_a_sale_unit(pool: PgPoo
     .await
     .expect("bucket move");
     assert_eq!(s.balance(s.store, batch, "available").await, 245);
-    assert_eq!(s.balance(s.store, batch, "quarantine").await, 20);
+    assert_eq!(s.balance(s.store, batch, "on_hold").await, 20);
     let unbalanced = doc(
         s.main(),
         PostingKind::BucketMove,
@@ -526,7 +526,7 @@ async fn receipts_by_pack_record_the_lot_and_issues_need_a_sale_unit(pool: PgPoo
                 s.store,
                 s.sku,
                 BatchRef::Id(batch),
-                StockBucket::Quarantine,
+                StockBucket::OnHold,
                 -2,
                 "strip",
             ),

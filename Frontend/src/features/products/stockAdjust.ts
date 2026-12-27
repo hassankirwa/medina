@@ -122,6 +122,11 @@ export const BUCKET_LABEL: Record<Bucket, string> = {
   quarantine: "Quarantine",
   damaged: "Damaged",
   expired: "Expired",
+  on_hold: "On hold",
+  returned: "Returned",
+  rejected: "Rejected",
+  recalled: "Recalled",
+  suspected_fake: "Suspected fake",
 };
 
 export function balanceKey(b: Pick<Balance, "location_id" | "batch_id" | "bucket">): string {

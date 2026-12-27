@@ -81,15 +81,17 @@ pub struct ReceiptEdit {
 /// A release or hold as typed.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct QualityInput {
-    /// `release` or `hold`.
+    /// `release`, `hold` or `reject`.
     pub outcome: String,
     pub quantity: u64,
     /// The receipt line's unit when absent; any approved unit of the SKU, or its base unit.
     pub unit_code: Option<String>,
-    /// For a hold: `damaged` (the default) or `expired`.
+    /// For a hold: `damaged` (the default), `on_hold` or `expired`.
     pub bucket: Option<String>,
-    /// Required for a hold.
+    /// Required for a hold or a rejection.
     pub reason: Option<String>,
+    /// `quarantine` (the default), or `on_hold` to release or reject stock held earlier.
+    pub from_bucket: Option<String>,
 }
 
 fn push(errors: &mut Vec<FieldError>, field: impl Into<String>, message: impl Into<String>) {
@@ -456,8 +458,25 @@ pub fn new_decision(
     let outcome = match input.outcome.trim() {
         "release" => Some(QualityOutcome::Release),
         "hold" => Some(QualityOutcome::Hold),
+        "reject" => Some(QualityOutcome::Reject),
         _ => {
-            push(&mut errors, "outcome", "must be release or hold");
+            push(&mut errors, "outcome", "must be release, hold or reject");
+            None
+        }
+    };
+    let from_bucket = match input.from_bucket.as_deref().map(str::trim) {
+        None | Some("quarantine") => Some(StockBucket::Quarantine),
+        Some("on_hold") if outcome != Some(QualityOutcome::Hold) => Some(StockBucket::OnHold),
+        Some("on_hold") => {
+            push(
+                &mut errors,
+                "from_bucket",
+                "stock on hold is released or rejected",
+            );
+            None
+        }
+        Some(_) => {
+            push(&mut errors, "from_bucket", "must be quarantine or on_hold");
             None
         }
     };
@@ -486,7 +505,7 @@ pub fn new_decision(
                 push(
                     &mut errors,
                     "bucket",
-                    "must be available, damaged or expired",
+                    "must be available, on_hold, damaged, expired or rejected",
                 );
                 None
             }
@@ -504,26 +523,32 @@ pub fn new_decision(
             .map_err(|e| push(&mut errors, e.field, e.message))
             .ok();
     }
-    match (outcome, quantity, unit, bucket, reason) {
-        (Some(outcome), Some(quantity), Some(unit), Some(bucket), Some(reason))
-            if errors.is_empty() =>
-        {
-            Ok(NewQualityDecision {
-                receipt,
-                line_no,
-                outcome,
-                bucket,
-                quantity,
-                unit,
-                reason,
-            })
-        }
+    match (outcome, quantity, unit, bucket, reason, from_bucket) {
+        (
+            Some(outcome),
+            Some(quantity),
+            Some(unit),
+            Some(bucket),
+            Some(reason),
+            Some(from_bucket),
+        ) if errors.is_empty() => Ok(NewQualityDecision {
+            receipt,
+            line_no,
+            outcome,
+            from_bucket,
+            bucket,
+            quantity,
+            unit,
+            reason,
+        }),
         _ => Err(AppError::Validation(errors)),
     }
 }
 
-/// Releases or holds part of a posted receipt line. Needs `inventory.quality.release` at the
-/// receipt's site; the person who posted the receipt is refused (`SELF_APPROVAL`).
+/// Releases, holds or rejects part of a posted receipt line. Needs `inventory.quality.release`
+/// at the receipt's site; whoever drafted or posted the receipt is refused (`SELF_APPROVAL`,
+/// D22). At a site with the `receiving_qa` flag a release or rejection is signed as a review
+/// and confirmed by a second person instead (`SECOND_PERSON_REQUIRED`).
 pub async fn decide_quality<S: GoodsReceiptStore>(
     store: &S,
     principal: &Principal,
@@ -754,6 +779,7 @@ mod tests {
                     unit_code: Some("".into()),
                     bucket: Some("available".into()),
                     reason: None,
+                    from_bucket: None,
                 }
             )),
             ["quantity", "unit_code", "bucket", "reason"]

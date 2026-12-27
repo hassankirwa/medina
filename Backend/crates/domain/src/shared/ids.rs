@@ -167,6 +167,18 @@ typed_id!(
     QualityDecisionId
 );
 typed_id!(
+    /// A release or rejection one person signed for a second to confirm (warehouse Phase 4).
+    QualityReviewId
+);
+typed_id!(
+    /// A pallet or case, by its SSCC (warehouse Phase 4).
+    HandlingUnitId
+);
+typed_id!(
+    /// Something wrong at receiving for buying or QA to decide (warehouse plan 11.6).
+    ReceivingExceptionId
+);
+typed_id!(
     /// A product category of one organization (products module phase 1).
     ProductCategoryId
 );

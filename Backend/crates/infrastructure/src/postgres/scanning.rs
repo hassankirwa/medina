@@ -321,14 +321,14 @@ fn scan_row(r: &PgRow) -> AppResult<ScanResult> {
 
 /// The site as a scan needs it: today there, its UTC offset now, its GLN and whether scanned
 /// moves are switched on.
-struct ScanSite {
-    today: Date,
-    offset: String,
-    gln: Option<String>,
+pub(crate) struct ScanSite {
+    pub(crate) today: Date,
+    pub(crate) offset: String,
+    pub(crate) gln: Option<String>,
     scanning: bool,
 }
 
-async fn scan_site(
+pub(crate) async fn scan_site(
     conn: &mut PgConnection,
     org: OrganizationId,
     branch: BranchId,
@@ -363,7 +363,7 @@ async fn scan_site(
 }
 
 /// The approved barcode with this lookup key: its SKU and the unit it is printed on.
-async fn barcode_sku(
+pub(crate) async fn barcode_sku(
     conn: &mut PgConnection,
     org: OrganizationId,
     code: &str,
@@ -453,6 +453,11 @@ fn disposition(bucket: StockBucket) -> &'static str {
         StockBucket::Quarantine => "non_sellable_other",
         StockBucket::Damaged => "damaged",
         StockBucket::Expired => "expired",
+        StockBucket::Returned => "returned",
+        StockBucket::Recalled => "recalled",
+        StockBucket::OnHold | StockBucket::Rejected | StockBucket::SuspectedFake => {
+            "non_sellable_other"
+        }
     }
 }
 

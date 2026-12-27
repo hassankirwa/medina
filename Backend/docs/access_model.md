@@ -134,6 +134,7 @@ Key: Admin = `system_admin`, Dir = `director`, Head = `branch_manager`, Tele = `
 | `inventory.dispatch.post` | branch |  |  |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  | ✓ |
 | `inventory.issue.post` | branch |  |  |  |  | ✓ |  |  |  | ✓ |  |  |  |  |  |  |  | ✓ |
 | `inventory.pick` | branch |  |  |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  | ✓ |
+| `inventory.quality.confirm` | branch |  |  | ✓ |  |  |  |  |  |  |  | ✓ | ✓ |  |  |  |  | ✓ |
 | `inventory.quality.release` | branch |  |  |  |  |  |  |  |  |  |  | ✓ | ✓ |  |  |  |  | ✓ |
 | `inventory.receive.post` | branch |  |  |  |  |  |  |  |  | ✓ | ✓ |  |  |  |  |  |  | ✓ |
 | `inventory.reserve` | branch |  |  |  | ✓ | ✓ | ✓ |  |  |  |  |  |  |  |  |  |  | ✓ |

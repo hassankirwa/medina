@@ -8,7 +8,7 @@ use medina_application::receiving::{
     LandedCostInput, QualityInput, ReceiptEdit, ReceiptInput, ReceiptLineInput,
 };
 use medina_domain::costing::LandedCostKind;
-use medina_domain::inventory::ExpiryPrecision;
+use medina_domain::inventory::{ExpiryPrecision, StockBucket};
 use medina_domain::procurement::quality::QualityOutcome;
 use medina_domain::procurement::receipt::ReceiptStatus;
 use medina_domain::shared::ids::{LocationId, PurchaseOrderId};
@@ -319,9 +319,13 @@ pub struct ReceiptLineDto {
     pub received_base_quantity: i64,
     /// Released to `available`, in base units.
     pub released_base_quantity: i64,
-    /// Held as `damaged` or `expired`, in base units.
+    /// Held as `on_hold`, `damaged` or `expired`, in base units.
     pub held_base_quantity: i64,
-    /// Still in quarantine from this line, waiting for a release or hold.
+    /// Rejected, in base units.
+    pub rejected_base_quantity: i64,
+    /// On hold and still to be released or rejected, in base units.
+    pub on_hold_base_quantity: i64,
+    /// Still in quarantine from this line, waiting for a release, hold or rejection.
     pub undecided_base_quantity: i64,
 }
 
@@ -352,6 +356,8 @@ impl ReceiptLineDto {
             received_base_quantity: l.received_base_quantity,
             released_base_quantity: l.released_base_quantity,
             held_base_quantity: l.held_base_quantity,
+            rejected_base_quantity: l.rejected_base_quantity,
+            on_hold_base_quantity: l.on_hold_base_quantity,
             undecided_base_quantity: undecided,
         }
     }
@@ -457,8 +463,10 @@ pub struct GoodsReceiptPage {
 pub enum QualityOutcomeDto {
     /// To `available`: sellable once not expired.
     Release,
-    /// To `damaged` or `expired`, with a reason.
+    /// To `on_hold`, `damaged` or `expired`, with a reason.
     Hold,
+    /// To `rejected`, with a reason: out only by destruction or return to the supplier.
+    Reject,
 }
 
 impl From<QualityOutcome> for QualityOutcomeDto {
@@ -466,6 +474,7 @@ impl From<QualityOutcome> for QualityOutcomeDto {
         match o {
             QualityOutcome::Release => Self::Release,
             QualityOutcome::Hold => Self::Hold,
+            QualityOutcome::Reject => Self::Reject,
         }
     }
 }
@@ -475,17 +484,13 @@ impl QualityOutcomeDto {
         match self {
             Self::Release => "release",
             Self::Hold => "hold",
+            Self::Reject => "reject",
         }
     }
 }
 
 fn bucket_text(b: StockBucketDto) -> &'static str {
-    match b {
-        StockBucketDto::Available => "available",
-        StockBucketDto::Quarantine => "quarantine",
-        StockBucketDto::Damaged => "damaged",
-        StockBucketDto::Expired => "expired",
-    }
+    StockBucket::from(b).as_str()
 }
 
 /// Release or hold part of a posted receipt line.
@@ -500,11 +505,14 @@ pub struct QualityDecisionRequest {
     /// (for part of a pack).
     #[schema(example = "box")]
     pub unit_code: Option<String>,
-    /// For a hold: `damaged` (the default), or `expired` for a batch that has expired.
+    /// For a hold: `damaged` (the default), `on_hold`, or `expired` for a batch that has
+    /// expired.
     pub bucket: Option<StockBucketDto>,
-    /// Required for a hold, 1-500 characters.
+    /// Required for a hold or a rejection, 1-500 characters.
     #[schema(example = "Crushed carton")]
     pub reason: Option<String>,
+    /// `quarantine` (the default), or `on_hold` to release or reject stock held earlier.
+    pub from_bucket: Option<StockBucketDto>,
 }
 
 impl From<&QualityDecisionRequest> for QualityInput {
@@ -515,6 +523,7 @@ impl From<&QualityDecisionRequest> for QualityInput {
             unit_code: r.unit_code.clone(),
             bucket: r.bucket.map(|b| bucket_text(b).into()),
             reason: r.reason.clone(),
+            from_bucket: r.from_bucket.map(|b| bucket_text(b).into()),
         }
     }
 }
@@ -526,6 +535,8 @@ pub struct QualityDecisionDto {
     pub receipt_line_no: i16,
     pub branch_id: Uuid,
     pub outcome: QualityOutcomeDto,
+    /// Where the stock came from: `quarantine`, or `on_hold`.
+    pub from_bucket: StockBucketDto,
     /// Where the stock went.
     pub bucket: StockBucketDto,
     pub quantity: i64,
@@ -538,6 +549,8 @@ pub struct QualityDecisionDto {
     pub decided_by_name: String,
     #[serde(with = "time::serde::rfc3339")]
     pub decided_at: OffsetDateTime,
+    /// The review a second person confirmed (warehouse Phase 4), if any.
+    pub review_id: Option<Uuid>,
 }
 
 impl QualityDecisionDto {
@@ -550,6 +563,7 @@ impl QualityDecisionDto {
             receipt_line_no: d.receipt_line_no,
             branch_id: d.branch_id.as_uuid(),
             outcome: d.outcome.into(),
+            from_bucket: d.from_bucket.into(),
             bucket: d.bucket.into(),
             quantity: d.quantity,
             unit_code: d.unit_code,
@@ -558,6 +572,7 @@ impl QualityDecisionDto {
             posting_id: d.posting_id.as_uuid(),
             decided_by: d.decided_by.as_uuid(),
             decided_at: d.decided_at,
+            review_id: d.review_id.map(|r| r.as_uuid()),
         }
     }
 }

@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 pub mod order;
 pub mod quality;
 pub mod receipt;
+pub mod receiving_qa;
 
 /// Why procurement input was refused. `field` is relative to the record (`name`) or to a
 /// contact (`email`); the application adds the contact's position.

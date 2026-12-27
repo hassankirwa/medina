@@ -19,6 +19,8 @@ export interface ProcurementAccess {
   receive: boolean;
   /** Release or hold quarantined stock at the working branch (`inventory.quality.release`). */
   release: boolean;
+  /** Confirm or refuse a release another person signed (`inventory.quality.confirm`). */
+  confirm: boolean;
 }
 
 export function procurementAccess(me: Me): ProcurementAccess {
@@ -31,6 +33,7 @@ export function procurementAccess(me: Me): ProcurementAccess {
     approve: p.has("procurement.po.approve"),
     receive: p.has("inventory.receive.post"),
     release: p.has("inventory.quality.release"),
+    confirm: p.has("inventory.quality.confirm"),
   };
 }
 

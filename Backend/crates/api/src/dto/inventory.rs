@@ -19,7 +19,9 @@ use uuid::Uuid;
 use super::products::StockOverviewDto;
 
 /// Physical state of stock. A unit is in exactly one bucket; only `available` stock of an
-/// unexpired batch can be sold.
+/// unexpired batch can be sold. `damaged` is shown as "On hold: damaged"; `rejected`,
+/// `expired`, `recalled` and `suspected_fake` leave only by destruction or return to the
+/// supplier (warehouse plan section 8).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum StockBucketDto {
@@ -27,6 +29,11 @@ pub enum StockBucketDto {
     Quarantine,
     Damaged,
     Expired,
+    OnHold,
+    Returned,
+    Rejected,
+    Recalled,
+    SuspectedFake,
 }
 
 impl From<StockBucket> for StockBucketDto {
@@ -36,6 +43,11 @@ impl From<StockBucket> for StockBucketDto {
             StockBucket::Quarantine => Self::Quarantine,
             StockBucket::Damaged => Self::Damaged,
             StockBucket::Expired => Self::Expired,
+            StockBucket::OnHold => Self::OnHold,
+            StockBucket::Returned => Self::Returned,
+            StockBucket::Rejected => Self::Rejected,
+            StockBucket::Recalled => Self::Recalled,
+            StockBucket::SuspectedFake => Self::SuspectedFake,
         }
     }
 }
@@ -47,6 +59,11 @@ impl From<StockBucketDto> for StockBucket {
             StockBucketDto::Quarantine => Self::Quarantine,
             StockBucketDto::Damaged => Self::Damaged,
             StockBucketDto::Expired => Self::Expired,
+            StockBucketDto::OnHold => Self::OnHold,
+            StockBucketDto::Returned => Self::Returned,
+            StockBucketDto::Rejected => Self::Rejected,
+            StockBucketDto::Recalled => Self::Recalled,
+            StockBucketDto::SuspectedFake => Self::SuspectedFake,
         }
     }
 }

@@ -82,6 +82,12 @@ impl Task {
                 _ => {}
             }
         }
+        // One line can wait on two reviews (from quarantine and from on hold).
+        if self.row.task_type == TaskType::QualityReview
+            && let Some(review) = &self.row.collection
+        {
+            key.push_str(&format!(":{review}"));
+        }
         key
     }
 }
@@ -125,6 +131,7 @@ fn permission(t: TaskType) -> Permission {
         TaskType::StoppedSeller => Permission::FinancePaymentAccountsManage,
         // Overdue ones also need customers.balance.override (see `may_decide`).
         TaskType::BalanceHold => Permission::CustomersBalanceApprove,
+        TaskType::QualityReview => Permission::QualityConfirm,
     }
 }
 
@@ -198,7 +205,8 @@ fn may_decide(p: &Principal, row: &TaskRow) -> bool {
         | TaskType::ShortPick
         | TaskType::DeliveryRun
         | TaskType::StockCount
-        | TaskType::StoppedSeller => row
+        | TaskType::StoppedSeller
+        | TaskType::QualityReview => row
             .branch_id
             .is_some_and(|b| p.access.require_at(needed, b).is_ok()),
         TaskType::BalanceHold => row.branch_id.is_some_and(|b| {
@@ -441,6 +449,8 @@ mod tests {
                 p.code().ends_with("approve")
                     || p.code().ends_with("release")
                     || p.code().ends_with("approve_exception")
+                    // QA's second sign-off.
+                    || (t == TaskType::QualityReview && p.code() == "inventory.quality.confirm")
                     // A notice (short picks): whoever may override a price at the site.
                     || (t == TaskType::ShortPick && p.code() == "pricing.override")
                     // A notice (deliveries to invoice): whoever issues invoices.

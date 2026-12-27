@@ -39,6 +39,7 @@ mod purchase_orders;
 pub mod readiness;
 mod receivables;
 mod receiving;
+mod receiving_qa;
 mod reservations;
 mod sales_orders;
 mod scanning;

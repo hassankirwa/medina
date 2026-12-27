@@ -687,7 +687,12 @@ async fn quality_waiting(
                     (COALESCE((SELECT e.quantity FROM inventory_entries e
                               WHERE e.posting_id = g.posting_id AND e.batch_id = r.batch_id
                                 AND e.location_id = g.location_id AND e.bucket = 'quarantine'), 0)
-                    - COALESCE((SELECT sum(d.base_quantity) FROM quality_decisions d
+                    -- Left in quarantine plus on hold: a hold into on_hold stays to decide.
+                    - COALESCE((SELECT sum(CASE
+                                    WHEN d.from_bucket = 'on_hold' THEN d.base_quantity
+                                    WHEN d.bucket = 'on_hold' THEN 0
+                                    ELSE d.base_quantity END)
+                                FROM quality_decisions d
                                 WHERE d.goods_receipt_id = r.goods_receipt_id
                                   AND d.receipt_line_no = r.line_no), 0))::bigint AS remaining
              FROM goods_receipt_lines r
@@ -779,10 +784,10 @@ async fn quality_decided(
                 lot: row.try_get("lot_number").map_err(db)?,
             });
             let outcome: String = row.try_get("outcome").map_err(db)?;
-            t.decision = Some(if outcome == "release" {
-                TaskDecision::Released
-            } else {
-                TaskDecision::Held
+            t.decision = Some(match outcome.as_str() {
+                "release" => TaskDecision::Released,
+                "reject" => TaskDecision::Rejected,
+                _ => TaskDecision::Held,
             });
             t.decided_at = decided_at(row)?;
             Ok(t)
@@ -1580,6 +1585,93 @@ async fn stopped_sellers(
         .collect())
 }
 
+// ---------------------------------------------------------------------------------------
+// Quality reviews (warehouse plan Phase 4): the second person's confirmation
+// ---------------------------------------------------------------------------------------
+
+const QUALITY_REVIEWS: &str = "
+    SELECT g.id, v.receipt_line_no::int AS line_no, g.number::bigint AS number,
+           v.id::text AS review_id, v.reviewed_by AS requested_by,
+           u.display_name AS requested_by_name, v.reviewed_at AS requested_at,
+           v.closed_at AS decided_at, v.status, v.outcome::text AS outcome,
+           v.base_quantity, s.base_unit, r.lot_number, s.display_label,
+           g.created_by, g.posted_by, g.branch_id, b.name AS branch_name
+    FROM quality_reviews v
+    JOIN goods_receipts g ON g.id = v.goods_receipt_id
+    JOIN goods_receipt_lines r
+           ON r.goods_receipt_id = v.goods_receipt_id AND r.line_no = v.receipt_line_no
+    JOIN purchase_order_lines pl
+           ON pl.purchase_order_id = r.purchase_order_id AND pl.line_no = r.order_line_no
+    JOIN skus s ON s.organization_id = pl.organization_id AND s.id = pl.sku_id
+    JOIN branches b ON b.organization_id = g.organization_id AND b.id = g.branch_id
+    JOIN users u ON u.id = v.reviewed_by
+    WHERE v.organization_id = $1";
+
+/// Reviews waiting for a second person; done: the ones the user confirmed or refused.
+async fn quality_reviews(
+    store: &PgDirectory,
+    org: OrganizationId,
+    decided: Option<(UserId, OffsetDateTime)>,
+    sites: Option<&[BranchId]>,
+) -> AppResult<Vec<TaskRow>> {
+    let rows = match decided {
+        None => {
+            sqlx::query(sqlx::AssertSqlSafe(format!(
+                "{QUALITY_REVIEWS} AND v.status = 'pending'
+               AND ($2::uuid[] IS NULL OR g.branch_id = ANY($2))
+             ORDER BY v.reviewed_at, v.id LIMIT $3"
+            )))
+            .bind(org.as_uuid())
+            .bind(site_ids(sites))
+            .bind(WAITING_CAP)
+            .fetch_all(&store.pool)
+            .await
+        }
+        Some((by, since)) => {
+            sqlx::query(sqlx::AssertSqlSafe(format!(
+                "{QUALITY_REVIEWS} AND v.status IN ('confirmed', 'refused')
+               AND v.closed_by = $2 AND v.closed_at >= $3
+             ORDER BY v.closed_at DESC, v.id LIMIT $4"
+            )))
+            .bind(org.as_uuid())
+            .bind(by.as_uuid())
+            .bind(since)
+            .bind(DONE_CAP)
+            .fetch_all(&store.pool)
+            .await
+        }
+    }
+    .map_err(db)?;
+    rows.iter()
+        .map(|row| {
+            let label: String = row.try_get("display_label").map_err(db)?;
+            let mut t = base(row, TaskType::QualityReview, label)?;
+            t.line_no = row.try_get("line_no").map_err(db)?;
+            t.number = row.try_get("number").map_err(db)?;
+            t.collection = Some(row.try_get("review_id").map_err(db)?);
+            // Neither the signer nor whoever drafted or posted the receipt.
+            t.makers = makers(row, &["requested_by", "created_by", "posted_by"])?;
+            t.stake.push(StakePart::Quantity {
+                quantity: row.try_get("base_quantity").map_err(db)?,
+                unit: row.try_get("base_unit").map_err(db)?,
+            });
+            t.stake.push(StakePart::Batch {
+                lot: row.try_get("lot_number").map_err(db)?,
+            });
+            if decided.is_some() {
+                let status: String = row.try_get("status").map_err(db)?;
+                t.decision = Some(if status == "confirmed" {
+                    TaskDecision::Approved
+                } else {
+                    TaskDecision::Rejected
+                });
+                t.decided_at = decided_at(row)?;
+            }
+            Ok(t)
+        })
+        .collect()
+}
+
 const BALANCE_HOLDS: &str = "
     SELECT h.id, h.requested_by, u.display_name AS requested_by_name, h.requested_at,
            h.approved_at AS decided_at, h.selling_branch_id AS branch_id, b.name AS branch_name,
@@ -1902,6 +1994,9 @@ impl TaskStore for PgDirectory {
         if wants(TaskType::BalanceHold) {
             out.extend(balance_holds(self, organization, None, sites).await?);
         }
+        if wants(TaskType::QualityReview) {
+            out.extend(quality_reviews(self, organization, None, sites).await?);
+        }
         Ok(out)
     }
 
@@ -1979,6 +2074,9 @@ impl TaskStore for PgDirectory {
         }
         if wants(TaskType::BalanceHold) {
             out.extend(balance_holds(self, organization, by, None).await?);
+        }
+        if wants(TaskType::QualityReview) {
+            out.extend(quality_reviews(self, organization, by, None).await?);
         }
         Ok(out)
     }

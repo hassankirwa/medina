@@ -14990,6 +14990,87 @@
         ]
       }
     },
+    "/api/v1/goods-receipts/{receipt_id}/exceptions": {
+      "post": {
+        "tags": [
+          "procurement"
+        ],
+        "summary": "Report damage or a temperature problem on a receipt (plan 11.6). Requires\n`procurement.receive.post` or `inventory.quality.release` at the site.",
+        "operationId": "report_receiving_exception",
+        "parameters": [
+          {
+            "name": "receipt_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportExceptionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceivingExceptionDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/goods-receipts/{receipt_id}/lines/{line_no}/decisions": {
       "post": {
         "tags": [
@@ -15168,6 +15249,321 @@
             }
           },
           "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/goods-receipts/{receipt_id}/quality-reviews": {
+      "post": {
+        "tags": [
+          "procurement"
+        ],
+        "summary": "Sign a release or rejection with the QA checklist, for a second person to confirm. The\nperson who drafted or posted the receipt cannot sign. Requires `inventory.quality.release`\nat the site.",
+        "operationId": "create_quality_review",
+        "parameters": [
+          {
+            "name": "receipt_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QualityReviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QualityReviewDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/goods-receipts/{receipt_id}/receiving": {
+      "get": {
+        "tags": [
+          "procurement"
+        ],
+        "summary": "Everything Phase 4 shows on a receipt: whether the site runs it, each line's cold-chain\nand controlled flags, the second count, pallets, exceptions and reviews. Requires\n`procurement.po.read`.",
+        "operationId": "receiving_state",
+        "parameters": [
+          {
+            "name": "receipt_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceivingStateDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/goods-receipts/{receipt_id}/scans": {
+      "post": {
+        "tags": [
+          "procurement"
+        ],
+        "summary": "Scan a delivery against a draft receipt. An SSCC opens (or finds) a pallet; a case or pack\nadds to the line of its order line and lot, so a mixed-lot pallet becomes separate lines.\nUnknown products, products not on the order and too many are refused and reported for\nbuying; expired goods are refused. A refused scan still answers 200 with `result:\n\"refused\"`. Requires `procurement.receive.post` at the receiving site.",
+        "operationId": "receive_scan",
+        "parameters": [
+          {
+            "name": "receipt_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReceiveScanRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceiveScanDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/goods-receipts/{receipt_id}/witness": {
+      "post": {
+        "tags": [
+          "procurement"
+        ],
+        "summary": "The second count of a controlled delivery, at the draft's version. A site running Phase 4\nposts a receipt with a controlled line only after it, by someone other than the person\nwho drafted or posts it. Requires `procurement.receive.post` or `inventory.quality.release`\nat the site.",
+        "operationId": "witness_receipt",
+        "parameters": [
+          {
+            "name": "receipt_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WitnessRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceiptWitnessDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
             "content": {
               "application/json": {
                 "schema": {
@@ -20759,6 +21155,573 @@
           },
           "422": {
             "description": "A reason or issue method is missing, or given where it does not belong",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/quality-queue": {
+      "get": {
+        "tags": [
+          "procurement"
+        ],
+        "summary": "Posted receipt lines with stock in quarantine or on hold, oldest first, with their waiting\nreviews. Requires `inventory.quality.release` or `inventory.quality.confirm`.",
+        "operationId": "quality_queue",
+        "parameters": [
+          {
+            "name": "branch_id",
+            "in": "query",
+            "description": "One site; all the caller decides at when absent.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QualityQueue"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/quality-reviews": {
+      "get": {
+        "tags": [
+          "procurement"
+        ],
+        "summary": "QA reviews, newest first, at the sites the caller reaches. Requires\n`inventory.quality.release`, `inventory.quality.confirm` or `procurement.po.read`.",
+        "operationId": "list_quality_reviews",
+        "parameters": [
+          {
+            "name": "receipt_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "description": "`pending`, `confirmed`, `refused` or `withdrawn`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QualityReviewList"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/quality-reviews/{review_id}": {
+      "get": {
+        "tags": [
+          "procurement"
+        ],
+        "operationId": "get_quality_review",
+        "parameters": [
+          {
+            "name": "review_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QualityReviewDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/quality-reviews/{review_id}/confirm": {
+      "post": {
+        "tags": [
+          "procurement"
+        ],
+        "summary": "Confirm a waiting review as the second person: the stock moves. The signer, and the\npeople who drafted or posted the receipt, cannot confirm. Requires\n`inventory.quality.confirm` at the site.",
+        "operationId": "confirm_quality_review",
+        "parameters": [
+          {
+            "name": "review_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloseReviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QualityReviewDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/quality-reviews/{review_id}/refuse": {
+      "post": {
+        "tags": [
+          "procurement"
+        ],
+        "summary": "Refuse a waiting review, saying why (`note`). Requires `inventory.quality.confirm` at the\nsite.",
+        "operationId": "refuse_quality_review",
+        "parameters": [
+          {
+            "name": "review_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloseReviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QualityReviewDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/quality-reviews/{review_id}/withdraw": {
+      "post": {
+        "tags": [
+          "procurement"
+        ],
+        "summary": "Take back a review one signed, while it waits.",
+        "operationId": "withdraw_quality_review",
+        "parameters": [
+          {
+            "name": "review_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloseReviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QualityReviewDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/receiving-exceptions": {
+      "get": {
+        "tags": [
+          "procurement"
+        ],
+        "summary": "Receiving exceptions, newest first, at the sites the caller reaches. Requires\n`procurement.po.read`, `procurement.receive.post` or `inventory.quality.release`.",
+        "operationId": "list_receiving_exceptions",
+        "parameters": [
+          {
+            "name": "receipt_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "open",
+            "in": "query",
+            "description": "`true`: open only; `false`: resolved only.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceivingExceptionList"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/receiving-exceptions/{exception_id}/resolve": {
+      "post": {
+        "tags": [
+          "procurement"
+        ],
+        "summary": "Resolve an exception: buying (`procurement.po.draft`) for any; QA\n(`inventory.quality.release`) for damage and temperature. A short-dated lot is accepted or\nreturned to the supplier; until accepted it cannot be released.",
+        "operationId": "resolve_receiving_exception",
+        "parameters": [
+          {
+            "name": "exception_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResolveExceptionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceivingExceptionDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
             "content": {
               "application/json": {
                 "schema": {
@@ -33908,6 +34871,26 @@
           }
         }
       },
+      "CloseReviewRequest": {
+        "type": "object",
+        "required": [
+          "version"
+        ],
+        "properties": {
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Required to refuse."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
+      },
       "CodeCheckDto": {
         "type": "object",
         "required": [
@@ -41097,6 +42080,117 @@
           }
         }
       },
+      "HandlingUnitContentDto": {
+        "type": "object",
+        "required": [
+          "line_no",
+          "order_line_no",
+          "sku_id",
+          "stock_code",
+          "sku_label",
+          "unit_code",
+          "lot_number",
+          "expires_on",
+          "quantity",
+          "serials"
+        ],
+        "properties": {
+          "expires_on": {
+            "type": "string"
+          },
+          "line_no": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "lot_number": {
+            "type": "string"
+          },
+          "order_line_no": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "serials": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "sku_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sku_label": {
+            "type": "string"
+          },
+          "stock_code": {
+            "type": "string"
+          },
+          "unit_code": {
+            "type": "string"
+          }
+        }
+      },
+      "HandlingUnitDto": {
+        "type": "object",
+        "description": "A pallet or case by its SSCC. A mixed-lot pallet has one content line per lot.",
+        "required": [
+          "id",
+          "sscc",
+          "kind",
+          "issuer",
+          "status",
+          "contents",
+          "version"
+        ],
+        "properties": {
+          "contents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HandlingUnitContentDto"
+            }
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "issuer": {
+            "type": "string",
+            "description": "`supplier` or `medina`."
+          },
+          "kind": {
+            "type": "string",
+            "description": "`pallet` or `case`."
+          },
+          "location_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "location_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "sscc": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "description": "`receiving`, `received` or `emptied`."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "HubCountsDto": {
         "type": "object",
         "description": "How much each tab of the customer page holds.",
@@ -42796,6 +43890,26 @@
           "would_short": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "LineProductDto": {
+        "type": "object",
+        "required": [
+          "line_no",
+          "cold_chain",
+          "controlled"
+        ],
+        "properties": {
+          "cold_chain": {
+            "type": "boolean"
+          },
+          "controlled": {
+            "type": "boolean"
+          },
+          "line_no": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },
@@ -50854,6 +51968,7 @@
           "receipt_line_no",
           "branch_id",
           "outcome",
+          "from_bucket",
           "bucket",
           "quantity",
           "unit_code",
@@ -50887,6 +52002,10 @@
           "decided_by_name": {
             "type": "string"
           },
+          "from_bucket": {
+            "$ref": "#/components/schemas/StockBucketDto",
+            "description": "Where the stock came from: `quarantine`, or `on_hold`."
+          },
           "goods_receipt_id": {
             "type": "string",
             "format": "uuid"
@@ -50916,6 +52035,14 @@
           "receipt_line_no": {
             "type": "integer",
             "format": "int32"
+          },
+          "review_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The review a second person confirmed (warehouse Phase 4), if any."
           },
           "unit_code": {
             "type": "string"
@@ -50949,7 +52076,18 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/StockBucketDto",
-                "description": "For a hold: `damaged` (the default), or `expired` for a batch that has expired."
+                "description": "For a hold: `damaged` (the default), `on_hold`, or `expired` for a batch that has\nexpired."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "from_bucket": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StockBucketDto",
+                "description": "`quarantine` (the default), or `on_hold` to release or reject stock held earlier."
               },
               {
                 "type": "null"
@@ -50971,7 +52109,7 @@
               "string",
               "null"
             ],
-            "description": "Required for a hold, 1-500 characters.",
+            "description": "Required for a hold or a rejection, 1-500 characters.",
             "example": "Crushed carton"
           },
           "unit_code": {
@@ -50989,8 +52127,406 @@
         "type": "string",
         "enum": [
           "release",
-          "hold"
+          "hold",
+          "reject"
         ]
+      },
+      "QualityQueue": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QueueLineDto"
+            }
+          }
+        }
+      },
+      "QualityReviewDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "branch_id",
+          "goods_receipt_id",
+          "receipt_number",
+          "receipt_line_no",
+          "sku_id",
+          "stock_code",
+          "sku_label",
+          "lot_number",
+          "outcome",
+          "from_bucket",
+          "quantity",
+          "unit_code",
+          "base_quantity",
+          "damage_ok",
+          "paperwork_ok",
+          "supplier_licence_ok",
+          "recall_checked",
+          "status",
+          "reviewed_by",
+          "reviewed_by_name",
+          "reviewed_at",
+          "version"
+        ],
+        "properties": {
+          "base_quantity": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "branch_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "close_note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "closed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "closed_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "closed_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cold_logger": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cold_reading": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "damage_ok": {
+            "type": "boolean"
+          },
+          "decision_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "from_bucket": {
+            "$ref": "#/components/schemas/StockBucketDto"
+          },
+          "goods_receipt_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "lot_number": {
+            "type": "string"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/QualityOutcomeDto"
+          },
+          "paperwork_ok": {
+            "type": "boolean"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "recall_checked": {
+            "type": "boolean"
+          },
+          "receipt_line_no": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "receipt_number": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "reviewed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reviewed_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reviewed_by_name": {
+            "type": "string"
+          },
+          "sku_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sku_label": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "description": "`pending`, `confirmed`, `refused` or `withdrawn`."
+          },
+          "stock_code": {
+            "type": "string"
+          },
+          "supplier_licence_ok": {
+            "type": "boolean"
+          },
+          "unit_code": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "QualityReviewList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QualityReviewDto"
+            }
+          }
+        }
+      },
+      "QualityReviewRequest": {
+        "type": "object",
+        "description": "Sign a release or rejection with the QA checklist (plan 11.1 step 3), for a second person.",
+        "required": [
+          "line_no",
+          "outcome",
+          "quantity",
+          "damage_ok",
+          "paperwork_ok",
+          "supplier_licence_ok",
+          "recall_checked"
+        ],
+        "properties": {
+          "cold_logger": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`pass` or `fail`; a cold-chain product is released only with `pass`."
+          },
+          "cold_reading": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "As read off the logger, e.g. \"2.4-6.8 °C\"."
+          },
+          "damage_ok": {
+            "type": "boolean"
+          },
+          "from_bucket": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StockBucketDto",
+                "description": "`quarantine` (the default) or `on_hold`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "line_no": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/QualityOutcomeDto",
+            "description": "`release` or `reject`."
+          },
+          "paperwork_ok": {
+            "type": "boolean"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64",
+            "example": 10,
+            "minimum": 0
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Required for a rejection."
+          },
+          "recall_checked": {
+            "type": "boolean"
+          },
+          "supplier_licence_ok": {
+            "type": "boolean"
+          },
+          "unit_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The receipt line's unit when absent."
+          }
+        },
+        "additionalProperties": false
+      },
+      "QueueLineDto": {
+        "type": "object",
+        "description": "A receipt line waiting for QA.",
+        "required": [
+          "goods_receipt_id",
+          "receipt_number",
+          "purchase_order_id",
+          "branch_id",
+          "location_id",
+          "location_code",
+          "received_on",
+          "line_no",
+          "sku_id",
+          "stock_code",
+          "sku_label",
+          "unit_code",
+          "lot_number",
+          "expires_on",
+          "received_base_quantity",
+          "in_quarantine_base_quantity",
+          "on_hold_base_quantity",
+          "cold_chain",
+          "created_by",
+          "received_by_name",
+          "pending"
+        ],
+        "properties": {
+          "branch_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "cold_chain": {
+            "type": "boolean"
+          },
+          "controlled": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "created_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expires_on": {
+            "type": "string"
+          },
+          "goods_receipt_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "in_quarantine_base_quantity": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "line_no": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "location_code": {
+            "type": "string"
+          },
+          "location_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "lot_number": {
+            "type": "string"
+          },
+          "on_hold_base_quantity": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "pending": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QualityReviewDto"
+            }
+          },
+          "posted_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "purchase_order_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "receipt_number": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "received_base_quantity": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "received_by_name": {
+            "type": "string"
+          },
+          "received_on": {
+            "type": "string"
+          },
+          "short_expiry": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The short-expiry exception: `open`, `accept` or `return_to_supplier`."
+          },
+          "sku_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sku_label": {
+            "type": "string"
+          },
+          "stock_code": {
+            "type": "string"
+          },
+          "unit_code": {
+            "type": "string"
+          }
+        }
       },
       "ReadyDeliveryDto": {
         "type": "object",
@@ -51255,6 +52791,8 @@
           "received_base_quantity",
           "released_base_quantity",
           "held_base_quantity",
+          "rejected_base_quantity",
+          "on_hold_base_quantity",
           "undecided_base_quantity"
         ],
         "properties": {
@@ -51292,7 +52830,7 @@
           "held_base_quantity": {
             "type": "integer",
             "format": "int64",
-            "description": "Held as `damaged` or `expired`, in base units."
+            "description": "Held as `on_hold`, `damaged` or `expired`, in base units."
           },
           "line_no": {
             "type": "integer",
@@ -51307,6 +52845,11 @@
               "null"
             ]
           },
+          "on_hold_base_quantity": {
+            "type": "integer",
+            "format": "int64",
+            "description": "On hold and still to be released or rejected, in base units."
+          },
           "order_line_no": {
             "type": "integer",
             "format": "int32"
@@ -51319,6 +52862,11 @@
             "type": "integer",
             "format": "int64",
             "description": "What the line put into quarantine, in the SKU's base unit (ordered plus bonus); 0\nuntil posted."
+          },
+          "rejected_base_quantity": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Rejected, in base units."
           },
           "released_base_quantity": {
             "type": "integer",
@@ -51339,7 +52887,7 @@
           "undecided_base_quantity": {
             "type": "integer",
             "format": "int64",
-            "description": "Still in quarantine from this line, waiting for a release or hold."
+            "description": "Still in quarantine from this line, waiting for a release, hold or rejection."
           },
           "unit_code": {
             "type": "string",
@@ -51416,6 +52964,34 @@
           "draft",
           "posted"
         ]
+      },
+      "ReceiptWitnessDto": {
+        "type": "object",
+        "description": "The second count of a controlled delivery.",
+        "required": [
+          "receipt_version",
+          "witnessed_by",
+          "witnessed_by_name",
+          "witnessed_at"
+        ],
+        "properties": {
+          "receipt_version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The draft's version counted; an edit after it needs a new count."
+          },
+          "witnessed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "witnessed_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "witnessed_by_name": {
+            "type": "string"
+          }
+        }
       },
       "ReceivablesAgeingDto": {
         "type": "object",
@@ -51561,6 +53137,175 @@
         },
         "additionalProperties": false
       },
+      "ReceiveScanDto": {
+        "type": "object",
+        "required": [
+          "scan_id",
+          "result",
+          "kind"
+        ],
+        "properties": {
+          "exception_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The exception raised for buying (unknown, not on the order, too many)."
+          },
+          "expires_on": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "gtin": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "handling_unit_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`pallet` or `item`."
+          },
+          "lot_number": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "order_line_no": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "quantity": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Added to the receipt, in the order line's unit."
+          },
+          "receipt": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/GoodsReceiptDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "refusal_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`NOT_A_PRODUCT_CODE`, `UNKNOWN_PRODUCT`, `NOT_ON_ORDER`, `OVER_DELIVERY`, `EXPIRED`,\n`LOT_AND_EXPIRY_NEEDED`, `UNIT_NOT_WHOLE`, `LOT_EXPIRY_MISMATCH` or `SSCC_KNOWN`."
+          },
+          "refusal_message": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "result": {
+            "type": "string",
+            "description": "`accepted` or `refused`."
+          },
+          "scan_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sku_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "sku_label": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sscc": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "stock_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "ReceiveScanRequest": {
+        "type": "object",
+        "description": "One scan at receiving.",
+        "required": [
+          "raw"
+        ],
+        "properties": {
+          "count": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How many of the scanned unit; AI 37 or 30 on the code, or 1, when absent."
+          },
+          "device": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "entry": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`scanned` (the default) or `typed`."
+          },
+          "handling_unit_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The open pallet the case goes onto."
+          },
+          "raw": {
+            "type": "string",
+            "description": "As the scanner sent it (group separators kept), or as typed.",
+            "example": "0109521234000019102411A1721063037\u001d10LOT-77"
+          },
+          "unit_kind": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a bare SSCC: `pallet` (the default) or `case`."
+          }
+        },
+        "additionalProperties": false
+      },
       "ReceivedPickRequest": {
         "type": "object",
         "required": [
@@ -51590,6 +53335,231 @@
           }
         },
         "additionalProperties": false
+      },
+      "ReceivingExceptionDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "branch_id",
+          "purchase_order_id",
+          "kind",
+          "status",
+          "created_by_name",
+          "created_at",
+          "version"
+        ],
+        "properties": {
+          "branch_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_by_name": {
+            "type": "string"
+          },
+          "expires_on": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "goods_receipt_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "gtin": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`unknown_item`, `not_on_order`, `over_delivery`, `damaged`, `short_expiry` or\n`temperature`."
+          },
+          "location_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "lot_number": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "photo_ref": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "purchase_order_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "quantity": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "raw": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "receipt_line_no": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "resolution": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "resolution_note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "resolved_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "resolved_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sku_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "sku_label": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "description": "`open` or `resolved`."
+          },
+          "stock_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "unit_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "ReceivingExceptionList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReceivingExceptionDto"
+            }
+          }
+        }
+      },
+      "ReceivingStateDto": {
+        "type": "object",
+        "description": "What the receipt page shows of receiving, quarantine and QA.",
+        "required": [
+          "receiving_qa",
+          "lines",
+          "handling_units",
+          "exceptions",
+          "reviews"
+        ],
+        "properties": {
+          "exceptions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReceivingExceptionDto"
+            }
+          },
+          "handling_units": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HandlingUnitDto"
+            }
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LineProductDto"
+            }
+          },
+          "receiving_qa": {
+            "type": "boolean",
+            "description": "The site runs the Phase 4 flow: two people release, scans, pallets, the controlled\ncount."
+          },
+          "reviews": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QualityReviewDto"
+            }
+          },
+          "witness": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ReceiptWitnessDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
       },
       "ReconciliationDto": {
         "type": "object",
@@ -52195,6 +54165,55 @@
           }
         ]
       },
+      "ReportExceptionRequest": {
+        "type": "object",
+        "description": "Report damage or a temperature problem on a receipt.",
+        "required": [
+          "kind",
+          "note"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "description": "`damaged` or `temperature`."
+          },
+          "line_no": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The receipt line; required for `damaged`."
+          },
+          "location_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Where the goods were put aside (`UNEX`)."
+          },
+          "note": {
+            "type": "string",
+            "description": "What is wrong, 1-1000 characters."
+          },
+          "photo_ref": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where the photo is kept (plan 11.6: damaged, with a photo)."
+          },
+          "quantity": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false
+      },
       "ReservedBatchDto": {
         "type": "object",
         "required": [
@@ -52222,6 +54241,30 @@
           "found",
           "lost"
         ]
+      },
+      "ResolveExceptionRequest": {
+        "type": "object",
+        "required": [
+          "version",
+          "resolution"
+        ],
+        "properties": {
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "resolution": {
+            "type": "string",
+            "description": "`return_to_supplier`, `accept`, `order_amended` or `destroy`; a short-dated lot is\naccepted or returned."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
       },
       "ResolveFlagRequest": {
         "type": "object",
@@ -56305,12 +58348,17 @@
       },
       "StockBucketDto": {
         "type": "string",
-        "description": "Physical state of stock. A unit is in exactly one bucket; only `available` stock of an\nunexpired batch can be sold.",
+        "description": "Physical state of stock. A unit is in exactly one bucket; only `available` stock of an\nunexpired batch can be sold. `damaged` is shown as \"On hold: damaged\"; `rejected`,\n`expired`, `recalled` and `suspected_fake` leave only by destruction or return to the\nsupplier (warehouse plan section 8).",
         "enum": [
           "available",
           "quarantine",
           "damaged",
-          "expired"
+          "expired",
+          "on_hold",
+          "returned",
+          "rejected",
+          "recalled",
+          "suspected_fake"
         ]
       },
       "StockCountDto": {
@@ -57795,7 +59843,8 @@
           "stock_count",
           "payment_phone",
           "stopped_seller",
-          "balance_hold"
+          "balance_hold",
+          "quality_review"
         ]
       },
       "TaskViewDto": {
@@ -59906,6 +61955,20 @@
             "type": "string"
           }
         }
+      },
+      "WitnessRequest": {
+        "type": "object",
+        "required": [
+          "version"
+        ],
+        "properties": {
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The draft's version as counted."
+          }
+        },
+        "additionalProperties": false
       },
       "WorklistPageDto": {
         "type": "object",

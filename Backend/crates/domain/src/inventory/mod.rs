@@ -14,14 +14,77 @@ pub mod reservations;
 pub mod transfers;
 
 catalogue_enum!(
-    /// Physical state of stock. A unit is in exactly one bucket.
+    /// Physical state of stock. A unit is in exactly one bucket. Warehouse plan section 8
+    /// (D19): Released is `available`; Receiving and Quarantine are `quarantine`; `damaged` is
+    /// shown as "On hold: damaged". Picked, ready to ship and in transit are locations, not
+    /// buckets.
     StockBucket, "bucket" {
         Available => "available",
         Quarantine => "quarantine",
         Damaged => "damaged",
         Expired => "expired",
+        OnHold => "on_hold",
+        Returned => "returned",
+        Rejected => "rejected",
+        Recalled => "recalled",
+        SuspectedFake => "suspected_fake",
     }
 );
+
+impl StockBucket {
+    /// Blocked for good: out only by destruction or return to the supplier.
+    pub const fn is_final(self) -> bool {
+        matches!(
+            self,
+            Self::Expired | Self::Rejected | Self::Recalled | Self::SuspectedFake
+        )
+    }
+}
+
+/// Whether stock may change from one status to another in place (warehouse plan section 8;
+/// the table `stock_status_transitions` holds the same pairs).
+pub fn status_change_allowed(from: StockBucket, to: StockBucket) -> bool {
+    use StockBucket::{
+        Available, Damaged, Expired, OnHold, Quarantine, Recalled, Rejected, Returned,
+        SuspectedFake,
+    };
+    if from == to || from.is_final() {
+        return false;
+    }
+    match from {
+        Quarantine | OnHold | Damaged | Returned => !matches!(to, Quarantine | Returned),
+        Available => matches!(to, OnHold | Damaged | Expired | Recalled | SuspectedFake),
+        // Quarantine and hold reach available or rejected only through a quality decision
+        // (`needs_quality_decision`).
+        Expired | Rejected | Recalled | SuspectedFake => false,
+    }
+}
+
+/// Stock leaves quarantine or hold for sale, or is rejected, only through a quality decision
+/// (D6).
+pub fn needs_quality_decision(from: StockBucket, to: StockBucket) -> bool {
+    matches!(from, StockBucket::Quarantine | StockBucket::OnHold)
+        && matches!(to, StockBucket::Available | StockBucket::Rejected)
+}
+
+/// The status changes of a bucket move, keyed by location, SKU and batch: every status that
+/// loses stock to every status that gains it, at one key.
+pub fn status_changes<K: Ord + Clone>(
+    lines: &[(K, StockBucket, i64)],
+) -> Vec<(StockBucket, StockBucket)> {
+    let mut out = Vec::new();
+    for (key, from, q) in lines {
+        if *q >= 0 {
+            continue;
+        }
+        for (other, to, q2) in lines {
+            if other == key && *q2 > 0 && !out.contains(&(*from, *to)) {
+                out.push((*from, *to));
+            }
+        }
+    }
+    out
+}
 
 catalogue_enum!(
     /// What a posting does (ADR 0012 §3).
@@ -377,6 +440,52 @@ pub fn stock_status(available: i64, rule: Option<ReorderLevels>) -> StockStatus 
         _ if available <= 0 => StockStatus::OutOfStock,
         Some(r) if available <= r.reorder_at => StockStatus::BelowReorder,
         _ => StockStatus::InStock,
+    }
+}
+
+#[cfg(test)]
+mod status_tests {
+    use super::*;
+    use StockBucket::*;
+
+    #[test]
+    fn statuses_change_only_as_section_8_allows() {
+        for to in [OnHold, Damaged, Expired, Recalled, SuspectedFake] {
+            assert!(status_change_allowed(Available, to), "available -> {to:?}");
+        }
+        assert!(!status_change_allowed(Available, Quarantine));
+        assert!(!status_change_allowed(Available, Rejected));
+        assert!(status_change_allowed(Quarantine, Available));
+        assert!(status_change_allowed(OnHold, Rejected));
+        assert!(status_change_allowed(Returned, Available));
+        for from in [Expired, Rejected, Recalled, SuspectedFake] {
+            for to in StockBucket::ALL {
+                assert!(!status_change_allowed(from, *to), "{from:?} -> {to:?}");
+            }
+        }
+        assert!(needs_quality_decision(Quarantine, Available));
+        assert!(needs_quality_decision(OnHold, Rejected));
+        assert!(!needs_quality_decision(Quarantine, OnHold));
+        assert!(!needs_quality_decision(Damaged, Available));
+    }
+
+    #[test]
+    fn a_move_lists_each_change_once() {
+        let lines = [
+            (1, Quarantine, -5),
+            (1, Available, 3),
+            (1, OnHold, 2),
+            (2, Available, -1),
+            (2, Damaged, 1),
+        ];
+        assert_eq!(
+            status_changes(&lines),
+            vec![
+                (Quarantine, Available),
+                (Quarantine, OnHold),
+                (Available, Damaged)
+            ]
+        );
     }
 }
 

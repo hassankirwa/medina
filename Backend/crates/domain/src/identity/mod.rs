@@ -104,6 +104,8 @@ permissions! {
     DispatchPost => ("inventory.dispatch.post", Branch),
     ReceivePost => ("inventory.receive.post", Branch),
     QualityRelease => ("inventory.quality.release", Branch),
+    // Warehouse plan Phase 4: the second person of a release or rejection.
+    QualityConfirm => ("inventory.quality.confirm", Branch),
     CountPost => ("inventory.count.post", Branch),
     CountApprove => ("inventory.count.approve", Branch),
     AdjustPost => ("inventory.adjust.post", Branch),

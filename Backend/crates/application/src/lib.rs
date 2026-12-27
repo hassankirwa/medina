@@ -47,6 +47,7 @@ pub mod purchase_order_emails;
 pub mod purchase_orders;
 pub mod receivables;
 pub mod receiving;
+pub mod receiving_qa;
 pub mod reservations;
 pub mod sales_orders;
 pub mod scanning;

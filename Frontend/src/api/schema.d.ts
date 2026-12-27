@@ -3331,6 +3331,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/goods-receipts/{receipt_id}/exceptions": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Report damage or a temperature problem on a receipt (plan 11.6). Requires
+     *     `procurement.receive.post` or `inventory.quality.release` at the site.
+     */
+    post: operations["report_receiving_exception"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/goods-receipts/{receipt_id}/lines/{line_no}/decisions": {
     parameters: {
       query?: never;
@@ -3369,6 +3389,93 @@ export interface paths {
      *     once.
      */
     post: operations["post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/goods-receipts/{receipt_id}/quality-reviews": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Sign a release or rejection with the QA checklist, for a second person to confirm. The
+     *     person who drafted or posted the receipt cannot sign. Requires `inventory.quality.release`
+     *     at the site.
+     */
+    post: operations["create_quality_review"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/goods-receipts/{receipt_id}/receiving": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Everything Phase 4 shows on a receipt: whether the site runs it, each line's cold-chain
+     *     and controlled flags, the second count, pallets, exceptions and reviews. Requires
+     *     `procurement.po.read`.
+     */
+    get: operations["receiving_state"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/goods-receipts/{receipt_id}/scans": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Scan a delivery against a draft receipt. An SSCC opens (or finds) a pallet; a case or pack
+     *     adds to the line of its order line and lot, so a mixed-lot pallet becomes separate lines.
+     *     Unknown products, products not on the order and too many are refused and reported for
+     *     buying; expired goods are refused. A refused scan still answers 200 with `result:
+     *     "refused"`. Requires `procurement.receive.post` at the receiving site.
+     */
+    post: operations["receive_scan"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/goods-receipts/{receipt_id}/witness": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * The second count of a controlled delivery, at the draft's version. A site running Phase 4
+     *     posts a receipt with a controlled line only after it, by someone other than the person
+     *     who drafted or posts it. Requires `procurement.receive.post` or `inventory.quality.release`
+     *     at the site.
+     */
+    post: operations["witness_receipt"];
     delete?: never;
     options?: never;
     head?: never;
@@ -4648,6 +4755,161 @@ export interface paths {
      *     and submit, approve and issue need a supplier that takes orders.
      */
     post: operations["step"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/quality-queue": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Posted receipt lines with stock in quarantine or on hold, oldest first, with their waiting
+     *     reviews. Requires `inventory.quality.release` or `inventory.quality.confirm`.
+     */
+    get: operations["quality_queue"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/quality-reviews": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * QA reviews, newest first, at the sites the caller reaches. Requires
+     *     `inventory.quality.release`, `inventory.quality.confirm` or `procurement.po.read`.
+     */
+    get: operations["list_quality_reviews"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/quality-reviews/{review_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["get_quality_review"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/quality-reviews/{review_id}/confirm": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Confirm a waiting review as the second person: the stock moves. The signer, and the
+     *     people who drafted or posted the receipt, cannot confirm. Requires
+     *     `inventory.quality.confirm` at the site.
+     */
+    post: operations["confirm_quality_review"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/quality-reviews/{review_id}/refuse": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Refuse a waiting review, saying why (`note`). Requires `inventory.quality.confirm` at the
+     *     site.
+     */
+    post: operations["refuse_quality_review"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/quality-reviews/{review_id}/withdraw": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Take back a review one signed, while it waits. */
+    post: operations["withdraw_quality_review"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/receiving-exceptions": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Receiving exceptions, newest first, at the sites the caller reaches. Requires
+     *     `procurement.po.read`, `procurement.receive.post` or `inventory.quality.release`.
+     */
+    get: operations["list_receiving_exceptions"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/receiving-exceptions/{exception_id}/resolve": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Resolve an exception: buying (`procurement.po.draft`) for any; QA
+     *     (`inventory.quality.release`) for damage and temperature. A short-dated lot is accepted or
+     *     returned to the supplier; until accepted it cannot be released.
+     */
+    post: operations["resolve_receiving_exception"];
     delete?: never;
     options?: never;
     head?: never;
@@ -8273,6 +8535,12 @@ export interface components {
       /** Format: uuid */
       user_id: string;
     };
+    CloseReviewRequest: {
+      /** @description Required to refuse. */
+      note?: string | null;
+      /** Format: int32 */
+      version: number;
+    };
     CodeCheckDto: {
       /** @description What arrived. */
       amount?: string | null;
@@ -10864,6 +11132,40 @@ export interface components {
       /** Format: int32 */
       expected_version: number;
     };
+    HandlingUnitContentDto: {
+      expires_on: string;
+      /** Format: int32 */
+      line_no: number;
+      lot_number: string;
+      /** Format: int32 */
+      order_line_no: number;
+      /** Format: int64 */
+      quantity: number;
+      serials: string[];
+      /** Format: uuid */
+      sku_id: string;
+      sku_label: string;
+      stock_code: string;
+      unit_code: string;
+    };
+    /** @description A pallet or case by its SSCC. A mixed-lot pallet has one content line per lot. */
+    HandlingUnitDto: {
+      contents: components["schemas"]["HandlingUnitContentDto"][];
+      /** Format: uuid */
+      id: string;
+      /** @description `supplier` or `medina`. */
+      issuer: string;
+      /** @description `pallet` or `case`. */
+      kind: string;
+      location_code?: string | null;
+      /** Format: uuid */
+      location_id?: string | null;
+      sscc: string;
+      /** @description `receiving`, `received` or `emptied`. */
+      status: string;
+      /** Format: int32 */
+      version: number;
+    };
     /** @description How much each tab of the customer page holds. */
     HubCountsDto: {
       /**
@@ -11492,6 +11794,12 @@ export interface components {
       would_reserve: number;
       /** Format: int64 */
       would_short: number;
+    };
+    LineProductDto: {
+      cold_chain: boolean;
+      controlled: boolean;
+      /** Format: int32 */
+      line_no: number;
     };
     LineReasonRequest: {
       /** Format: uuid */
@@ -14401,6 +14709,8 @@ export interface components {
       /** Format: uuid */
       decided_by: string;
       decided_by_name: string;
+      /** @description Where the stock came from: `quarantine`, or `on_hold`. */
+      from_bucket: components["schemas"]["StockBucketDto"];
       /** Format: uuid */
       goods_receipt_id: string;
       /** Format: uuid */
@@ -14416,6 +14726,11 @@ export interface components {
       reason?: string | null;
       /** Format: int32 */
       receipt_line_no: number;
+      /**
+       * Format: uuid
+       * @description The review a second person confirmed (warehouse Phase 4), if any.
+       */
+      review_id?: string | null;
       unit_code: string;
     };
     QualityDecisionList: {
@@ -14425,6 +14740,7 @@ export interface components {
     /** @description Release or hold part of a posted receipt line. */
     QualityDecisionRequest: {
       bucket?: components["schemas"]["StockBucketDto"] | null;
+      from_bucket?: components["schemas"]["StockBucketDto"] | null;
       outcome: components["schemas"]["QualityOutcomeDto"];
       /**
        * Format: int64
@@ -14433,7 +14749,7 @@ export interface components {
        */
       quantity: number;
       /**
-       * @description Required for a hold, 1-500 characters.
+       * @description Required for a hold or a rejection, 1-500 characters.
        * @example Crushed carton
        */
       reason?: string | null;
@@ -14445,7 +14761,126 @@ export interface components {
       unit_code?: string | null;
     };
     /** @enum {string} */
-    QualityOutcomeDto: "release" | "hold";
+    QualityOutcomeDto: "release" | "hold" | "reject";
+    QualityQueue: {
+      items: components["schemas"]["QueueLineDto"][];
+    };
+    QualityReviewDto: {
+      /** Format: int64 */
+      base_quantity: number;
+      /** Format: uuid */
+      branch_id: string;
+      close_note?: string | null;
+      /** Format: date-time */
+      closed_at?: string | null;
+      /** Format: uuid */
+      closed_by?: string | null;
+      closed_by_name?: string | null;
+      cold_logger?: string | null;
+      cold_reading?: string | null;
+      damage_ok: boolean;
+      /** Format: uuid */
+      decision_id?: string | null;
+      from_bucket: components["schemas"]["StockBucketDto"];
+      /** Format: uuid */
+      goods_receipt_id: string;
+      /** Format: uuid */
+      id: string;
+      lot_number: string;
+      outcome: components["schemas"]["QualityOutcomeDto"];
+      paperwork_ok: boolean;
+      /** Format: int64 */
+      quantity: number;
+      reason?: string | null;
+      recall_checked: boolean;
+      /** Format: int32 */
+      receipt_line_no: number;
+      /** Format: int64 */
+      receipt_number: number;
+      /** Format: date-time */
+      reviewed_at: string;
+      /** Format: uuid */
+      reviewed_by: string;
+      reviewed_by_name: string;
+      /** Format: uuid */
+      sku_id: string;
+      sku_label: string;
+      /** @description `pending`, `confirmed`, `refused` or `withdrawn`. */
+      status: string;
+      stock_code: string;
+      supplier_licence_ok: boolean;
+      unit_code: string;
+      /** Format: int32 */
+      version: number;
+    };
+    QualityReviewList: {
+      items: components["schemas"]["QualityReviewDto"][];
+    };
+    /** @description Sign a release or rejection with the QA checklist (plan 11.1 step 3), for a second person. */
+    QualityReviewRequest: {
+      /** @description `pass` or `fail`; a cold-chain product is released only with `pass`. */
+      cold_logger?: string | null;
+      /** @description As read off the logger, e.g. "2.4-6.8 °C". */
+      cold_reading?: string | null;
+      damage_ok: boolean;
+      from_bucket?: components["schemas"]["StockBucketDto"] | null;
+      /** Format: int32 */
+      line_no: number;
+      /** @description `release` or `reject`. */
+      outcome: components["schemas"]["QualityOutcomeDto"];
+      paperwork_ok: boolean;
+      /**
+       * Format: int64
+       * @example 10
+       */
+      quantity: number;
+      /** @description Required for a rejection. */
+      reason?: string | null;
+      recall_checked: boolean;
+      supplier_licence_ok: boolean;
+      /** @description The receipt line's unit when absent. */
+      unit_code?: string | null;
+    };
+    /** @description A receipt line waiting for QA. */
+    QueueLineDto: {
+      /** Format: uuid */
+      branch_id: string;
+      cold_chain: boolean;
+      controlled?: boolean | null;
+      /** Format: uuid */
+      created_by: string;
+      expires_on: string;
+      /** Format: uuid */
+      goods_receipt_id: string;
+      /** Format: int64 */
+      in_quarantine_base_quantity: number;
+      /** Format: int32 */
+      line_no: number;
+      location_code: string;
+      /** Format: uuid */
+      location_id: string;
+      lot_number: string;
+      /** Format: int64 */
+      on_hold_base_quantity: number;
+      pending: components["schemas"]["QualityReviewDto"][];
+      /** Format: uuid */
+      posted_by?: string | null;
+      /** Format: uuid */
+      purchase_order_id: string;
+      /** Format: int64 */
+      receipt_number: number;
+      /** Format: int64 */
+      received_base_quantity: number;
+      received_by_name: string;
+      received_on: string;
+      /** @description The short-expiry exception: `open`, `accept` or `return_to_supplier`. */
+      short_expiry?: string | null;
+      /** Format: uuid */
+      sku_id: string;
+      sku_label: string;
+      stock_code: string;
+      unit_code: string;
+    };
     /** @description A delivery not yet on a live invoice. */
     ReadyDeliveryDto: {
       /** Format: uuid */
@@ -14561,13 +14996,18 @@ export interface components {
       expiry_precision: string;
       /**
        * Format: int64
-       * @description Held as `damaged` or `expired`, in base units.
+       * @description Held as `on_hold`, `damaged` or `expired`, in base units.
        */
       held_base_quantity: number;
       /** Format: int32 */
       line_no: number;
       lot_number: string;
       manufactured_on?: string | null;
+      /**
+       * Format: int64
+       * @description On hold and still to be released or rejected, in base units.
+       */
+      on_hold_base_quantity: number;
       /** Format: int32 */
       order_line_no: number;
       /** Format: int64 */
@@ -14580,6 +15020,11 @@ export interface components {
       received_base_quantity: number;
       /**
        * Format: int64
+       * @description Rejected, in base units.
+       */
+      rejected_base_quantity: number;
+      /**
+       * Format: int64
        * @description Released to `available`, in base units.
        */
       released_base_quantity: number;
@@ -14590,7 +15035,7 @@ export interface components {
       stock_code: string;
       /**
        * Format: int64
-       * @description Still in quarantine from this line, waiting for a release or hold.
+       * @description Still in quarantine from this line, waiting for a release, hold or rejection.
        */
       undecided_base_quantity: number;
       /** @description The order line's unit. */
@@ -14642,6 +15087,19 @@ export interface components {
     };
     /** @enum {string} */
     ReceiptStatusDto: "draft" | "posted";
+    /** @description The second count of a controlled delivery. */
+    ReceiptWitnessDto: {
+      /**
+       * Format: int32
+       * @description The draft's version counted; an edit after it needs a new count.
+       */
+      receipt_version: number;
+      /** Format: date-time */
+      witnessed_at: string;
+      /** Format: uuid */
+      witnessed_by: string;
+      witnessed_by_name: string;
+    };
     ReceivablesAgeingDto: {
       as_of: string;
       rows: components["schemas"]["ReceivablesAgeingRowDto"][];
@@ -14688,6 +15146,66 @@ export interface components {
       /** @description One per dispatched batch. What is neither received nor damaged is short. */
       picks: components["schemas"]["ReceivedPickRequest"][];
     };
+    ReceiveScanDto: {
+      /**
+       * Format: uuid
+       * @description The exception raised for buying (unknown, not on the order, too many).
+       */
+      exception_id?: string | null;
+      expires_on?: string | null;
+      gtin?: string | null;
+      /** Format: uuid */
+      handling_unit_id?: string | null;
+      /** @description `pallet` or `item`. */
+      kind: string;
+      lot_number?: string | null;
+      /** Format: int32 */
+      order_line_no?: number | null;
+      /**
+       * Format: int64
+       * @description Added to the receipt, in the order line's unit.
+       */
+      quantity?: number | null;
+      receipt?: components["schemas"]["GoodsReceiptDto"] | null;
+      /**
+       * @description `NOT_A_PRODUCT_CODE`, `UNKNOWN_PRODUCT`, `NOT_ON_ORDER`, `OVER_DELIVERY`, `EXPIRED`,
+       *     `LOT_AND_EXPIRY_NEEDED`, `UNIT_NOT_WHOLE`, `LOT_EXPIRY_MISMATCH` or `SSCC_KNOWN`.
+       */
+      refusal_code?: string | null;
+      refusal_message?: string | null;
+      /** @description `accepted` or `refused`. */
+      result: string;
+      /** Format: uuid */
+      scan_id: string;
+      /** Format: uuid */
+      sku_id?: string | null;
+      sku_label?: string | null;
+      sscc?: string | null;
+      stock_code?: string | null;
+    };
+    /** @description One scan at receiving. */
+    ReceiveScanRequest: {
+      /**
+       * Format: int64
+       * @description How many of the scanned unit; AI 37 or 30 on the code, or 1, when absent.
+       */
+      count?: number | null;
+      device?: string | null;
+      /** @description `scanned` (the default) or `typed`. */
+      entry?: string | null;
+      /**
+       * Format: uuid
+       * @description The open pallet the case goes onto.
+       */
+      handling_unit_id?: string | null;
+      /**
+       * @description As the scanner sent it (group separators kept), or as typed.
+       * @example 0109521234000019102411A172106303710LOT-77
+       */
+      raw: string;
+      /** @description For a bare SSCC: `pallet` (the default) or `case`. */
+      unit_kind?: string | null;
+    };
     ReceivedPickRequest: {
       /**
        * Format: int64
@@ -14703,6 +15221,66 @@ export interface components {
        * @description Arrived in good condition, in the line's unit.
        */
       received: number;
+    };
+    ReceivingExceptionDto: {
+      /** Format: uuid */
+      branch_id: string;
+      /** Format: date-time */
+      created_at: string;
+      created_by_name: string;
+      expires_on?: string | null;
+      /** Format: uuid */
+      goods_receipt_id?: string | null;
+      gtin?: string | null;
+      /** Format: uuid */
+      id: string;
+      /**
+       * @description `unknown_item`, `not_on_order`, `over_delivery`, `damaged`, `short_expiry` or
+       *     `temperature`.
+       */
+      kind: string;
+      /** Format: uuid */
+      location_id?: string | null;
+      lot_number?: string | null;
+      note?: string | null;
+      photo_ref?: string | null;
+      /** Format: uuid */
+      purchase_order_id: string;
+      /** Format: int64 */
+      quantity?: number | null;
+      raw?: string | null;
+      /** Format: int32 */
+      receipt_line_no?: number | null;
+      resolution?: string | null;
+      resolution_note?: string | null;
+      /** Format: date-time */
+      resolved_at?: string | null;
+      resolved_by_name?: string | null;
+      /** Format: uuid */
+      sku_id?: string | null;
+      sku_label?: string | null;
+      /** @description `open` or `resolved`. */
+      status: string;
+      stock_code?: string | null;
+      unit_code?: string | null;
+      /** Format: int32 */
+      version: number;
+    };
+    ReceivingExceptionList: {
+      items: components["schemas"]["ReceivingExceptionDto"][];
+    };
+    /** @description What the receipt page shows of receiving, quarantine and QA. */
+    ReceivingStateDto: {
+      exceptions: components["schemas"]["ReceivingExceptionDto"][];
+      handling_units: components["schemas"]["HandlingUnitDto"][];
+      lines: components["schemas"]["LineProductDto"][];
+      /**
+       * @description The site runs the Phase 4 flow: two people release, scans, pallets, the controlled
+       *     count.
+       */
+      receiving_qa: boolean;
+      reviews: components["schemas"]["QualityReviewDto"][];
+      witness?: components["schemas"]["ReceiptWitnessDto"] | null;
     };
     ReconciliationDto: {
       /** @description True when every balance equals the sum of its ledger entries. */
@@ -15030,6 +15608,27 @@ export interface components {
       /** Format: int32 */
       expected_version: number;
     };
+    /** @description Report damage or a temperature problem on a receipt. */
+    ReportExceptionRequest: {
+      /** @description `damaged` or `temperature`. */
+      kind: string;
+      /**
+       * Format: int32
+       * @description The receipt line; required for `damaged`.
+       */
+      line_no?: number | null;
+      /**
+       * Format: uuid
+       * @description Where the goods were put aside (`UNEX`).
+       */
+      location_id?: string | null;
+      /** @description What is wrong, 1-1000 characters. */
+      note: string;
+      /** @description Where the photo is kept (plan 11.6: damaged, with a photo). */
+      photo_ref?: string | null;
+      /** Format: int64 */
+      quantity?: number | null;
+    };
     ReservedBatchDto: {
       /** Format: int64 */
       base_quantity: number;
@@ -15039,6 +15638,16 @@ export interface components {
     };
     /** @enum {string} */
     ResolutionKindDto: "found" | "lost";
+    ResolveExceptionRequest: {
+      note?: string | null;
+      /**
+       * @description `return_to_supplier`, `accept`, `order_amended` or `destroy`; a short-dated lot is
+       *     accepted or returned.
+       */
+      resolution: string;
+      /** Format: int32 */
+      version: number;
+    };
     ResolveFlagRequest: {
       /**
        * Format: int32
@@ -16481,10 +17090,21 @@ export interface components {
     };
     /**
      * @description Physical state of stock. A unit is in exactly one bucket; only `available` stock of an
-     *     unexpired batch can be sold.
+     *     unexpired batch can be sold. `damaged` is shown as "On hold: damaged"; `rejected`,
+     *     `expired`, `recalled` and `suspected_fake` leave only by destruction or return to the
+     *     supplier (warehouse plan section 8).
      * @enum {string}
      */
-    StockBucketDto: "available" | "quarantine" | "damaged" | "expired";
+    StockBucketDto:
+      | "available"
+      | "quarantine"
+      | "damaged"
+      | "expired"
+      | "on_hold"
+      | "returned"
+      | "rejected"
+      | "recalled"
+      | "suspected_fake";
     StockCountDto: {
       /** @description Every countable location of the site at the start. */
       all_locations: boolean;
@@ -17040,7 +17660,8 @@ export interface components {
       | "stock_count"
       | "payment_phone"
       | "stopped_seller"
-      | "balance_hold";
+      | "balance_hold"
+      | "quality_review";
     /** @enum {string} */
     TaskViewDto: "waiting" | "done";
     TaxCodeDto: {
@@ -17834,6 +18455,13 @@ export interface components {
       amount: string;
       date: string;
       number: string;
+    };
+    WitnessRequest: {
+      /**
+       * Format: int32
+       * @description The draft's version as counted.
+       */
+      version: number;
     };
     WorklistPageDto: {
       items: components["schemas"]["WorklistRowDto"][];
@@ -27382,6 +28010,57 @@ export interface operations {
       };
     };
   };
+  report_receiving_exception: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        receipt_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ReportExceptionRequest"];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ReceivingExceptionDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
   decide: {
     parameters: {
       query?: never;
@@ -27497,6 +28176,212 @@ export interface operations {
         };
       };
       422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  create_quality_review: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        receipt_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["QualityReviewRequest"];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["QualityReviewDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  receiving_state: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        receipt_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ReceivingStateDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  receive_scan: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        receipt_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ReceiveScanRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ReceiveScanDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  witness_receipt: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        receipt_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["WitnessRequest"];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ReceiptWitnessDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      409: {
         headers: {
           [name: string]: unknown;
         };
@@ -31120,6 +32005,371 @@ export interface operations {
         };
       };
       /** @description A reason or issue method is missing, or given where it does not belong */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  quality_queue: {
+    parameters: {
+      query?: {
+        /** @description One site; all the caller decides at when absent. */
+        branch_id?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["QualityQueue"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_quality_reviews: {
+    parameters: {
+      query?: {
+        receipt_id?: string;
+        /** @description `pending`, `confirmed`, `refused` or `withdrawn`. */
+        status?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["QualityReviewList"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_quality_review: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        review_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["QualityReviewDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  confirm_quality_review: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        review_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CloseReviewRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["QualityReviewDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  refuse_quality_review: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        review_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CloseReviewRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["QualityReviewDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  withdraw_quality_review: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        review_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CloseReviewRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["QualityReviewDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_receiving_exceptions: {
+    parameters: {
+      query?: {
+        receipt_id?: string;
+        /** @description `true`: open only; `false`: resolved only. */
+        open?: boolean;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ReceivingExceptionList"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  resolve_receiving_exception: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        exception_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ResolveExceptionRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ReceivingExceptionDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
       422: {
         headers: {
           [name: string]: unknown;

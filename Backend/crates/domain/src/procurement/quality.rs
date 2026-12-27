@@ -12,11 +12,14 @@ catalogue_enum!(
     QualityOutcome, "outcome" {
         Release => "release",
         Hold => "hold",
+        // Warehouse plan Phase 4: rejected outright (11.1 step 3), out only by destruction or
+        // return to the supplier.
+        Reject => "reject",
     }
 );
 
-/// Where the stock goes: a release to `available`; a hold to `damaged` (the default) or
-/// `expired`.
+/// Where the stock goes: a release to `available`; a hold to `damaged` (the default),
+/// `on_hold` or `expired`; a rejection to `rejected`.
 pub fn target_bucket(
     outcome: QualityOutcome,
     asked: Option<StockBucket>,
@@ -29,20 +32,28 @@ pub fn target_bucket(
             Err(invalid("bucket", "released stock goes to available"))
         }
         (QualityOutcome::Hold, None) => Ok(StockBucket::Damaged),
-        (QualityOutcome::Hold, Some(b @ (StockBucket::Damaged | StockBucket::Expired))) => Ok(b),
-        (QualityOutcome::Hold, Some(_)) => {
-            Err(invalid("bucket", "held stock goes to damaged or expired"))
+        (
+            QualityOutcome::Hold,
+            Some(b @ (StockBucket::Damaged | StockBucket::Expired | StockBucket::OnHold)),
+        ) => Ok(b),
+        (QualityOutcome::Hold, Some(_)) => Err(invalid(
+            "bucket",
+            "held stock goes to on_hold, damaged or expired",
+        )),
+        (QualityOutcome::Reject, None | Some(StockBucket::Rejected)) => Ok(StockBucket::Rejected),
+        (QualityOutcome::Reject, Some(_)) => {
+            Err(invalid("bucket", "rejected stock goes to rejected"))
         }
     }
 }
 
-/// A hold says why; a release may.
+/// A hold or a rejection says why; a release may.
 pub fn decision_reason(
     outcome: QualityOutcome,
     raw: Option<&str>,
 ) -> Result<Option<String>, ProcurementError> {
     match (outcome, raw) {
-        (QualityOutcome::Hold, raw) => reason(raw).map(Some),
+        (QualityOutcome::Hold | QualityOutcome::Reject, raw) => reason(raw).map(Some),
         (QualityOutcome::Release, None) => Ok(None),
         (QualityOutcome::Release, Some(raw)) => {
             text("reason", raw, 500, "say why, in 1-500 characters").map(Some)
@@ -75,8 +86,8 @@ pub fn decide(received: i64, decided: i64, asked: i64) -> Result<i64, OverDecisi
 #[cfg(test)]
 mod tests {
     use super::*;
-    use QualityOutcome::{Hold, Release};
-    use StockBucket::{Available, Damaged, Expired, Quarantine};
+    use QualityOutcome::{Hold, Reject, Release};
+    use StockBucket::{Available, Damaged, Expired, OnHold, Quarantine, Rejected};
 
     #[test]
     fn a_decision_moves_stock_to_its_bucket() {
@@ -84,6 +95,12 @@ mod tests {
         assert_eq!(target_bucket(Release, Some(Available)), Ok(Available));
         assert_eq!(target_bucket(Hold, None), Ok(Damaged));
         assert_eq!(target_bucket(Hold, Some(Expired)), Ok(Expired));
+        assert_eq!(target_bucket(Hold, Some(OnHold)), Ok(OnHold));
+        assert_eq!(target_bucket(Reject, None), Ok(Rejected));
+        assert_eq!(
+            target_bucket(Reject, Some(Available)).map_err(|e| e.field),
+            Err("bucket")
+        );
         for (outcome, bucket) in [
             (Release, Damaged),
             (Release, Quarantine),

@@ -1791,7 +1791,7 @@ async fn the_database_keeps_quality_decisions(pool: PgPool) {
                 "decided_by",
                 "(SELECT posted_by FROM goods_receipts WHERE id = goods_receipt_id)",
             )]),
-            "does not release or hold it",
+            "does not release, hold or reject it",
         ),
         // Never more than the line put into quarantine (100 of its 400 are released).
         (

@@ -585,9 +585,12 @@ Each phase ends with a demo to the owner and an approved PR.
 **Done when:** scanning a pack fills product, lot, expiry and serial; the same scan sent twice creates one movement; an expired pack is refused everywhere.
 
 ### Phase 4: Receiving, quarantine and QA
-- [ ] Receive by SSCC or case; pallet records; status rules in the backend.
-- [ ] QA queue and checklist, two-person release.
-- [ ] Receiving exceptions from 11.6.
+- [x] Receive by SSCC or case; pallet records; status rules in the backend.
+- [x] QA queue and checklist, two-person release.
+- [x] Receiving exceptions from 11.6.
+- [ ] Owner: switch on the `receiving_qa` flag at a pilot site and give `inventory.quality.confirm` holders (quality officer, receiving verifier, branch manager) the two-person release.
+
+Built 2026-12-27 (ADR 0020, BD-63). Deviations: a hold stays one person's act (it only makes stock less usable); release and rejection need two. Scans are refused where the flag is off, so legacy sites type receipts as before. Over-deliveries, unknown items and items not on the order are refused at the scan and kept as exceptions for buying, not posted to an UNEX location. The damage photo is kept as a reference, not uploaded. The cold delivery's receipt location must be a receiving, quarantine, cold or hold zone, not COLD-A01 in particular.
 
 **Done when:** quarantined stock cannot be reserved by any route, API included; one person cannot do both sign-offs; a mixed-lot pallet becomes separate lots; a cold delivery cannot be released without a temperature result.
 

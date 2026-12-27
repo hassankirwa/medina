@@ -38,9 +38,9 @@ fn api_v1() -> Router<AppState> {
         credit_notes, customer_hub, customer_imports, customer_payments, customers, delivery_runs,
         finance, finance_settings, goods_receipts, imports, invoices, me, month_end,
         opening_invoices, payables, payment_accounts, payment_checker, payment_runs, pick_lists,
-        price_agreements, prices, pricing, products, purchase_orders, receivables, sales_orders,
-        scanning, search, statement_runs, statements, stock, supplier_bills, suppliers, tasks,
-        telesales, transfers, users, vat_relief, warehouse, write_offs,
+        price_agreements, prices, pricing, products, purchase_orders, receivables, receiving_qa,
+        sales_orders, scanning, search, statement_runs, statements, stock, supplier_bills,
+        suppliers, tasks, telesales, transfers, users, vat_relief, warehouse, write_offs,
     };
     Router::new()
         .route("/me", get(me::me))
@@ -817,6 +817,49 @@ fn api_v1() -> Router<AppState> {
         .route(
             "/goods-receipts/{receipt_id}/lines/{line_no}/decisions",
             post(goods_receipts::decide),
+        )
+        .route(
+            "/goods-receipts/{receipt_id}/scans",
+            post(receiving_qa::scan),
+        )
+        .route(
+            "/goods-receipts/{receipt_id}/receiving",
+            get(receiving_qa::state),
+        )
+        .route(
+            "/goods-receipts/{receipt_id}/witness",
+            post(receiving_qa::witness),
+        )
+        .route(
+            "/goods-receipts/{receipt_id}/quality-reviews",
+            post(receiving_qa::create_review),
+        )
+        .route(
+            "/goods-receipts/{receipt_id}/exceptions",
+            post(receiving_qa::report_exception),
+        )
+        .route("/quality-reviews", get(receiving_qa::list_reviews))
+        .route(
+            "/quality-reviews/{review_id}",
+            get(receiving_qa::get_review),
+        )
+        .route(
+            "/quality-reviews/{review_id}/confirm",
+            post(receiving_qa::confirm_review),
+        )
+        .route(
+            "/quality-reviews/{review_id}/refuse",
+            post(receiving_qa::refuse_review),
+        )
+        .route(
+            "/quality-reviews/{review_id}/withdraw",
+            post(receiving_qa::withdraw_review),
+        )
+        .route("/quality-queue", get(receiving_qa::queue))
+        .route("/receiving-exceptions", get(receiving_qa::list_exceptions))
+        .route(
+            "/receiving-exceptions/{exception_id}/resolve",
+            post(receiving_qa::resolve_exception),
         )
         .route(
             "/sales-orders",

@@ -224,6 +224,22 @@ pub async fn for_skus<S: NameStore>(
     fetch(store, principal, &request).await
 }
 
+/// People, SKUs and locations named by IDs the caller already read through a checked use
+/// case (warehouse Phase 4: reviews, the QA queue, pallets, exceptions).
+pub async fn for_ids<S: NameStore>(
+    store: &S,
+    principal: &Principal,
+    users: impl IntoIterator<Item = medina_domain::shared::ids::UserId>,
+    skus: impl IntoIterator<Item = medina_domain::shared::ids::SkuId>,
+    locations: impl IntoIterator<Item = medina_domain::shared::ids::LocationId>,
+) -> AppResult<Names> {
+    let mut request = NameRequest::default();
+    request.users.extend(users);
+    request.skus.extend(skus);
+    request.locations.extend(locations);
+    fetch(store, principal, &request).await
+}
+
 /// The people named by IDs the caller already read through a checked use case.
 pub async fn for_users<S: NameStore>(
     store: &S,
@@ -377,6 +393,9 @@ mod tests {
             received_base_quantity: 0,
             released_base_quantity: 0,
             held_base_quantity: 0,
+            rejected_base_quantity: 0,
+            on_hold_base_quantity: 0,
+            in_quarantine_base_quantity: 0,
         }
     }
 
@@ -480,6 +499,7 @@ mod tests {
             receipt_line_no: 1,
             branch_id: BranchId::new(),
             outcome: QualityOutcome::Release,
+            from_bucket: StockBucket::Quarantine,
             bucket: StockBucket::Available,
             quantity: 1,
             unit_code: "box".into(),
@@ -488,6 +508,7 @@ mod tests {
             posting_id: PostingId::new(),
             decided_by: verifier,
             decided_at: OffsetDateTime::UNIX_EPOCH,
+            review_id: None,
         };
         let store = FakeNames::default();
         for_decisions(&store, &principal(), &[decision])

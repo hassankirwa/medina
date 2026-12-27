@@ -22,7 +22,8 @@ use medina_application::ports::inventory::{
 use medina_application::{AppError, AppResult};
 use medina_domain::catalogue::naming::StockCode;
 use medina_domain::inventory::{
-    ExpiryPrecision, PostingKind, StockBucket, check_bin_move, check_lines,
+    ExpiryPrecision, PostingKind, StockBucket, check_bin_move, check_lines, needs_quality_decision,
+    status_change_allowed, status_changes,
 };
 use medina_domain::shared::ids::{
     BatchId, BranchId, GoodsReceiptId, LocationId, OrganizationId, PostingId, SkuId, SkuUomId,
@@ -755,6 +756,67 @@ async fn finish(
     commit_ledger(tx).await
 }
 
+/// Warehouse plan section 8 and 6 (Phase 4): a bucket move changes status only as allowed,
+/// and out of quarantine or hold for sale or rejection only through a quality decision; a
+/// receipt or bin move puts stock only into a zone that takes its status.
+async fn check_statuses<K: Ord + Clone>(
+    conn: &mut PgConnection,
+    posting: &NewPosting,
+    lines: &[Resolved],
+    keyed: &[(K, StockBucket, i64)],
+) -> AppResult<()> {
+    if posting.kind == PostingKind::BucketMove {
+        for (from, to) in status_changes(keyed) {
+            if !status_change_allowed(from, to) {
+                return Err(AppError::Precondition {
+                    code: "STATUS_CHANGE_NOT_ALLOWED",
+                    message: format!(
+                        "stock does not change from {} to {} (warehouse plan section 8)",
+                        from.as_str(),
+                        to.as_str()
+                    ),
+                });
+            }
+            if needs_quality_decision(from, to)
+                && posting.source.kind != super::receiving::DECISION_SOURCE
+            {
+                return Err(AppError::Precondition {
+                    code: "QA_DECISION_REQUIRED",
+                    message: format!(
+                        "stock leaves {} for {} only through a quality decision on its receipt",
+                        from.as_str(),
+                        to.as_str()
+                    ),
+                });
+            }
+        }
+    }
+    if matches!(posting.kind, PostingKind::Receipt | PostingKind::BinMove) {
+        for l in lines.iter().filter(|l| l.quantity > 0) {
+            let refused: Option<(String, String)> = sqlx::query_as(
+                "SELECT code, zone_type FROM locations
+                 WHERE id = $1 AND NOT zone_holds(zone_type, $2::stock_bucket)",
+            )
+            .bind(l.location.as_uuid())
+            .bind(l.bucket.as_str())
+            .fetch_optional(&mut *conn)
+            .await
+            .map_err(db)?;
+            if let Some((code, zone)) = refused {
+                return Err(AppError::Precondition {
+                    code: "ZONE_STATUS",
+                    message: format!(
+                        "line {}: {code} is a {zone} zone and takes no {} stock",
+                        l.index + 1,
+                        l.bucket.as_str()
+                    ),
+                });
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Commits a transaction that posted stock; deferred ledger rules are checked here.
 pub(crate) async fn commit_ledger(tx: sqlx::Transaction<'_, sqlx::Postgres>) -> AppResult<()> {
     tx.commit().await.map_err(|e| match constraint(&e) {
@@ -844,6 +906,7 @@ pub(crate) async fn post_in(
         .map(|(l, k)| (l.index, k.0.2, l.bucket, l.quantity))
         .collect();
     check_expiry(&mut *conn, posting.kind, posting.site, &expiry).await?;
+    check_statuses(&mut *conn, posting, &lines, &keyed).await?;
     let pairs = lines.iter().map(|l| (l.location, l.sku)).collect();
     super::counts::check_frozen(&mut *conn, org, posting.kind, &pairs).await?;
 

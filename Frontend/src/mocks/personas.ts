@@ -363,7 +363,37 @@ export const personas: Persona[] = [
       [
         [
           branches.main,
-          ["inventory.batch.read", "inventory.quality.release", "inventory.stock.read"],
+          [
+            "inventory.batch.read",
+            "inventory.quality.confirm",
+            "inventory.quality.release",
+            "inventory.stock.read",
+          ],
+        ],
+      ],
+      branches.main,
+    ),
+  },
+  {
+    id: "quality",
+    name: "Esther Wambui",
+    email: "quality@medina.test",
+    roleLabel: "Quality officer · Nairobi HQ",
+    me: me(
+      "af",
+      "Esther Wambui",
+      "quality@medina.test",
+      ["quality_officer"],
+      ["catalogue.read", "procurement.po.read"],
+      [
+        [
+          branches.main,
+          [
+            "inventory.batch.read",
+            "inventory.quality.confirm",
+            "inventory.quality.release",
+            "inventory.stock.read",
+          ],
         ],
       ],
       branches.main,

@@ -45,6 +45,7 @@ import {
 import { OrderStatusBadge } from "./OrdersPage";
 import { Chip, ProcurementShell, SoonButton } from "./ProcurementShell";
 import { awaiting, baseUnits } from "./quantities";
+import { DraftReceiving, PostedReceiving } from "./ReceivingQa";
 
 // ---------------------------------------------------------------- list
 
@@ -1036,6 +1037,12 @@ export function ReceiptPage({ receiptId }: { receiptId: string }) {
               </div>
             </section>
 
+            {r.status === "draft" ? (
+              <DraftReceiving receipt={r} />
+            ) : (
+              <PostedReceiving receipt={r} />
+            )}
+
             {decisions.data && decisions.data.length > 0 && (
               <section className="glass p-5 sm:p-7" aria-labelledby="decisions-h">
                 <h2 id="decisions-h" className="mb-3 text-lg font-bold text-ink">
@@ -1047,7 +1054,11 @@ export function ReceiptPage({ receiptId }: { receiptId: string }) {
                     return (
                       <li key={d.id} className="py-2.5">
                         <span className="font-semibold text-ink">
-                          {d.outcome === "release" ? "Released" : `Held as ${d.bucket}`}{" "}
+                          {d.outcome === "release"
+                            ? "Released"
+                            : d.outcome === "reject"
+                              ? "Rejected"
+                              : `Held as ${d.bucket}`}{" "}
                           {qty(d.quantity)} {d.unit_code}
                         </span>{" "}
                         <span className="text-ink-muted">

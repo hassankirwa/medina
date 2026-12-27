@@ -21,6 +21,7 @@ export const TASK_TYPES: TaskType[] = [
   "transfer",
   "catalogue",
   "quality_release",
+  "quality_review",
   "sales_order",
   "short_pick",
   "delivery_run",
@@ -63,6 +64,7 @@ export const TASK_TYPE_LABEL: Record<TaskType, string> = {
   payment_phone: "Payment checker phone",
   stopped_seller: "Seller stopped: wrong payment codes",
   balance_hold: "Customer balance to confirm",
+  quality_review: "QA sign-off to confirm",
 };
 
 export function isTaskType(v: unknown): v is TaskType {
@@ -90,6 +92,7 @@ export function documentLabel(t: Task): string {
     case "purchase_order":
       return n == null ? t.title : orderNumber(n);
     case "quality_release":
+    case "quality_review":
       return n == null ? t.title : `${receiptNumber(n)} line ${t.line_no ?? 1}`;
     case "catalogue":
     case "supplier_bill":
@@ -121,6 +124,7 @@ export function documentDetail(t: Task): string | null {
     case "price_change":
     case "price_agreement":
     case "quality_release":
+    case "quality_review":
     case "short_pick":
     case "delivery_run":
       return t.title;
@@ -189,6 +193,7 @@ export function age(at: string, now: Date = new Date()): string {
 
 /** Where the task is decided; the agreement's page for an agreement's request. */
 export type TaskLink =
+  | { to: "/procurement/receipts/$receiptId"; params: { receiptId: string } }
   | { to: "/products/price-changes/$priceChangeId"; params: { priceChangeId: string } }
   | { to: "/customers/agreements/$agreementId"; params: { agreementId: string } }
   | { to: "/customers/credit/requests/$requestId"; params: { requestId: string } }
@@ -247,6 +252,8 @@ export function taskLink(t: Task): TaskLink {
           };
     case "quality_release":
       return { to: "/procurement/quarantine" };
+    case "quality_review":
+      return { to: "/procurement/receipts/$receiptId", params: { receiptId: t.document_id } };
     case "sales_order":
       return { to: "/sales/orders/$orderId/approval", params: { orderId: t.document_id } };
     case "short_pick":

@@ -452,6 +452,7 @@ async fn go_live_is_refused_while_demo_values_remain(pool: PgPool) {
     for expected in [
         "DEMO_PREFIX",
         "LAYOUT_NOT_CONFIRMED",
+        "VAT_CLASSES_OFF",
         "DEMO_GLN",
         "DEMO_VALUE",
     ] {
@@ -471,7 +472,8 @@ async fn go_live_is_refused_while_demo_values_remain(pool: PgPool) {
     let (status, body) = Call::patch(SETTINGS)
         .token(&admin.token)
         .json(json!({"expected_version": s["version"],
-                     "changes": {"gs1.company_prefix": "6161234", "layout.confirmed": "true"},
+                     "changes": {"gs1.company_prefix": "6161234", "layout.confirmed": "true",
+                                 "vat.classes_required": "true"},
                      "reason": "real prefix"}))
         .send(&w.app)
         .await;

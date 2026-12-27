@@ -35,6 +35,9 @@ const DEFAULTS: Record<string, string> = {
   "records.retention_years_stock": "2",
   "records.retention_years_sales": "5",
   "layout.confirmed": "false",
+  "vat.classes_required": "false",
+  "payments.alert_repeat_minutes": "2",
+  "payments.escalate_minutes": "5",
 };
 
 let values: Record<string, string> = {};

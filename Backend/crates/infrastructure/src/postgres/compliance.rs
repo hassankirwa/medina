@@ -84,7 +84,8 @@ macro_rules! org_select {
         c.storage_readings_per_day, c.calibration_interval_months, c.mapping_repeat_months,
         c.self_inspection_per_year, c.licence_warn_days, c.expiry_warn_days,
         c.picking_round_up_percent::text AS round_up, c.records_retention_years_narcotics,
-        c.records_retention_years_stock, c.records_retention_years_sales, c.layout_confirmed,
+        c.records_retention_years_stock, c.records_retention_years_sales, c.layout_confirmed, c.vat_classes_required,
+        c.payments_alert_repeat_minutes, c.payments_escalate_minutes,
         c.version, u.display_name AS updated_by_name, c.updated_at
     FROM organization_compliance c LEFT JOIN users u ON u.id = c.updated_by
     WHERE c.organization_id = $1"
@@ -116,6 +117,9 @@ fn org_row(r: &PgRow) -> AppResult<OrgComplianceRecord> {
         retention_years_stock: r.try_get("records_retention_years_stock").map_err(db)?,
         retention_years_sales: r.try_get("records_retention_years_sales").map_err(db)?,
         layout_confirmed: r.try_get("layout_confirmed").map_err(db)?,
+        vat_classes_required: r.try_get("vat_classes_required").map_err(db)?,
+        payments_alert_repeat_minutes: r.try_get("payments_alert_repeat_minutes").map_err(db)?,
+        payments_escalate_minutes: r.try_get("payments_escalate_minutes").map_err(db)?,
     };
     Ok(OrgComplianceRecord {
         settings,
@@ -303,7 +307,25 @@ async fn blockers_in(
             })
         })
         .collect::<AppResult<Vec<_>>>()?;
-    Ok(go_live_blockers(org, &sites))
+    let mut blockers = go_live_blockers(org, &sites);
+    // Every approved product needs an approved VAT class (plan `finance-revision` 10B).
+    let unclassified: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM products p
+         WHERE p.organization_id = $1 AND p.status = 'approved'
+           AND product_vat_class_on(p.organization_id, p.id, current_date) IS NULL",
+    )
+    .bind(id.as_uuid())
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)?;
+    if unclassified > 0 {
+        blockers.push(Blocker {
+            code: "PRODUCTS_UNCLASSIFIED",
+            site: None,
+            message: format!("{unclassified} approved products have no approved VAT class"),
+        });
+    }
+    Ok(blockers)
 }
 
 macro_rules! label_select {
@@ -421,7 +443,9 @@ impl ComplianceStore for PgDirectory {
                 self_inspection_per_year = $14, licence_warn_days = $15, expiry_warn_days = $16,
                 picking_round_up_percent = $17::numeric, records_retention_years_narcotics = $18,
                 records_retention_years_stock = $19, records_retention_years_sales = $20,
-                layout_confirmed = $21, version = version + 1, updated_by = $22, updated_at = now()
+                layout_confirmed = $21, vat_classes_required = $23,
+                payments_alert_repeat_minutes = $24, payments_escalate_minutes = $25, version = version + 1,
+                updated_by = $22, updated_at = now()
              WHERE organization_id = $1",
         )
         .bind(meta.organization_id.as_uuid())
@@ -446,6 +470,9 @@ impl ComplianceStore for PgDirectory {
         .bind(new.retention_years_sales)
         .bind(new.layout_confirmed)
         .bind(meta.actor.user_id().map(|u| u.as_uuid()))
+        .bind(new.vat_classes_required)
+        .bind(new.payments_alert_repeat_minutes)
+        .bind(new.payments_escalate_minutes)
         .execute(&mut *tx)
         .await
         .map_err(compliance_db)?;

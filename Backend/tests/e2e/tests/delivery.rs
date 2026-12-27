@@ -1490,3 +1490,279 @@ async fn a_confirmed_orders_delivery_changes_until_it_is_on_a_run(pool: PgPool) 
         .count();
     assert_eq!(changed, 3);
 }
+
+/// Plan `finance-revision` F4: goods may travel unpaid but are not handed over unpaid. Done
+/// when: an unpaid delivery can be loaded but not marked delivered without a payment or an
+/// approved exception; one click on an exact match turns the driver's page PAID; two payments
+/// of the same amount need the customer's code; an old or cancelled driver link shows nothing;
+/// a driver's cash shortage shows the same day.
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_cash_customers_delivery_is_paid_before_it_is_marked_delivered(pool: PgPool) {
+    let f = Floor::new(pool).await;
+    f.receive("LOT-1", 10).await;
+    sqlx::query("UPDATE customers SET payment_terms = 'cash' WHERE id = $1::uuid")
+        .bind(&f.customer)
+        .execute(&f.w.pool)
+        .await
+        .expect("cash terms");
+    let a = f.order("order-a", 2, "delivery").await;
+    let b = f.order("order-b", 1, "delivery").await;
+    let d = f.order("order-d", 1, "delivery").await;
+    f.pick(&f.picker, "list-1", &[&a, &b, &d]).await;
+    for (o, key) in [(&a, "pack-a"), (&b, "pack-b"), (&d, "pack-d")] {
+        let (s, body) = f.pack(&f.packer, key, o, None).await;
+        assert_eq!(s, StatusCode::OK, "{body}");
+    }
+    // Unpaid goods are loaded.
+    let (s, run) = f.run("run-1", &[&a, &b, &d]).await;
+    assert_eq!(s, StatusCode::CREATED, "{run}");
+
+    // The driver's page: a private link, no sign-in; a new link retires the old one.
+    let link = |key: &'static str| {
+        let path = format!("{RUNS}/{}/driver-link", id(&run));
+        let token = f.packer.token.clone();
+        let app = f.w.app.clone();
+        async move {
+            let (s, body) = Call::post(path)
+                .token(&token)
+                .idempotency(key)
+                .json(json!({}))
+                .send(&app)
+                .await;
+            assert_eq!(s, StatusCode::CREATED, "{body}");
+            body["token"].as_str().expect("token").to_owned()
+        }
+    };
+    let page = |token: String| {
+        let app = f.w.app.clone();
+        async move {
+            Call::get(format!("/api/v1/driver-runs/{token}"))
+                .send(&app)
+                .await
+        }
+    };
+    let old = link("link-1").await;
+    let (s, shown) = page(old.clone()).await;
+    assert_eq!(s, StatusCode::OK, "{shown}");
+    let cancelled = link("link-2").await;
+    assert_eq!(
+        page(old).await.0,
+        StatusCode::NOT_FOUND,
+        "an old link shows nothing"
+    );
+    let (s, body) = Call::post(format!("{RUNS}/{}/driver-link/cancel", id(&run)))
+        .token(&f.packer.token)
+        .json(json!({}))
+        .send(&f.w.app)
+        .await;
+    assert_eq!(s, StatusCode::NO_CONTENT, "{body}");
+    assert_eq!(
+        page(cancelled).await.0,
+        StatusCode::NOT_FOUND,
+        "a cancelled link shows nothing"
+    );
+    let token = link("link-3").await;
+    let (s, shown) = page(token.clone()).await;
+    assert_eq!(s, StatusCode::OK, "{shown}");
+    let pay = |v: &Value| -> Vec<(String, String)> {
+        v["stops"]
+            .as_array()
+            .expect("stops")
+            .iter()
+            .map(|s| {
+                (
+                    s["payment"].as_str().unwrap_or_default().to_owned(),
+                    s["to_collect"].as_str().unwrap_or_default().to_owned(),
+                )
+            })
+            .collect()
+    };
+    let collect = |amount: &str| ("collect".to_owned(), amount.to_owned());
+    assert_eq!(
+        pay(&shown),
+        [collect("640.00"), collect("320.00"), collect("320.00")]
+    );
+    let text = shown.to_string();
+    assert!(
+        !text.contains("phone") && !text.contains("cost") && !text.contains("balance"),
+        "{text}"
+    );
+
+    // The head of branch allows B on credit before the driver leaves; a seller cannot.
+    let release = |who: &TestUser, order: &Value| {
+        let path = format!("{ORDERS}/{}/payment-releases", id(order));
+        let token = who.token.clone();
+        let app = f.w.app.clone();
+        async move {
+            Call::post(path)
+                .token(&token)
+                .json(json!({"kind": "deliver_on_credit", "reason": "Known customer, pays Friday"}))
+                .send(&app)
+                .await
+        }
+    };
+    assert_eq!(release(&f.seller, &b).await.0, StatusCode::FORBIDDEN);
+    let (s, body) = release(&f.head, &b).await;
+    assert_eq!(s, StatusCode::CREATED, "{body}");
+    let (s, run) = f.dispatch("dispatch-1", &run).await;
+    assert_eq!(s, StatusCode::OK, "{run}");
+    let (_, late) = release(&f.head, &d).await;
+    assert_eq!(late["code"], "DRIVER_LEFT", "{late}");
+
+    // A's customer pays 640 by M-Pesa: one exact match, one click, the driver sees PAID.
+    sqlx::query(
+        "INSERT INTO branch_payment_accounts (organization_id, branch_id, kind, label, number,
+             start_date)
+         VALUES ($1, $2, 'mpesa_till', 'MAIN till (test)', '5550002', '2026-01-01')",
+    )
+    .bind(f.w.org.id.as_uuid())
+    .bind(f.w.main.id.as_uuid())
+    .execute(&f.w.pool)
+    .await
+    .expect("till");
+    let arrive = |code: &'static str, amount: &'static str| {
+        let pool = f.w.pool.clone();
+        let (org, main) = (f.w.org.id.as_uuid(), f.w.main.id.as_uuid());
+        async move {
+            sqlx::query(
+                "INSERT INTO payment_receipts (id, organization_id, branch_id, account_kind,
+                     source, code, amount, received_at, payer_name)
+                 VALUES ($1, $2, $3, 'mpesa_till', 'daraja', $4, $5::numeric, now(), 'TEST')",
+            )
+            .bind(Uuid::now_v7())
+            .bind(org)
+            .bind(main)
+            .bind(code)
+            .bind(amount)
+            .execute(&pool)
+            .await
+            .expect("receipt");
+        }
+    };
+    arrive("QADELV0001", "640.00").await;
+    let waiting = f.get(&f.seller, "/api/v1/payments/waiting").await;
+    let first = &waiting[0];
+    assert_eq!(first["one_click"], a["id"], "{waiting}");
+    let confirm = |k: &'static str, receipt: Value, order: &Value, end: Option<&str>| {
+        let path = format!(
+            "/api/v1/payments/waiting/{}/confirm",
+            receipt.as_str().unwrap()
+        );
+        let body = json!({"order_id": order["id"], "customer_code_end": end});
+        let token = f.seller.token.clone();
+        let app = f.w.app.clone();
+        async move {
+            Call::post(path)
+                .token(&token)
+                .idempotency(k)
+                .json(body)
+                .send(&app)
+                .await
+        }
+    };
+    let (s, paid) = confirm("confirm-a", first["receipt_id"].clone(), &a, None).await;
+    assert_eq!(s, StatusCode::OK, "{paid}");
+    assert_eq!(paid["result"], "paid");
+    let (_, shown) = page(token.clone()).await;
+    assert_eq!(pay(&shown)[0], ("paid".to_owned(), String::new()));
+    assert_eq!(pay(&shown)[1], ("on_credit".to_owned(), String::new()));
+
+    // 320 arrives: B and D both wait for 320, so the customer's code decides.
+    arrive("QADELV0002", "320.00").await;
+    let waiting = f.get(&f.seller, "/api/v1/payments/waiting").await;
+    let second = &waiting[0];
+    assert_eq!(
+        (&second["needs_customer_code"], &second["one_click"]),
+        (&json!(true), &Value::Null),
+        "{waiting}"
+    );
+    let (_, needs) = confirm("confirm-b0", second["receipt_id"].clone(), &b, None).await;
+    assert_eq!(needs["code"], "CUSTOMER_CODE_NEEDED", "{needs}");
+    let (s, _) = confirm("confirm-b1", second["receipt_id"].clone(), &b, Some("9999")).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    let end: String =
+        sqlx::query_scalar("SELECT right(code, 4) FROM customers WHERE id = $1::uuid")
+            .bind(&f.customer)
+            .fetch_one(&f.w.pool)
+            .await
+            .expect("code");
+    let (s, paid) = confirm("confirm-b", second["receipt_id"].clone(), &b, Some(&end)).await;
+    assert_eq!(s, StatusCode::OK, "{paid}");
+
+    // A is paid: delivered. D is not: refused until the driver's collection is recorded.
+    let (s, run) = f
+        .outcome(
+            "stop-1",
+            &run,
+            1,
+            json!({"status": "delivered", "received_by": "Example Receiver"}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{run}");
+    let (s, refused) = f
+        .outcome(
+            "stop-3-unpaid",
+            &run,
+            3,
+            json!({"status": "delivered", "received_by": "Example Receiver"}),
+        )
+        .await;
+    assert_eq!(
+        (s, refused["code"].as_str()),
+        (StatusCode::CONFLICT, Some("NOT_PAID")),
+        "{refused}"
+    );
+    let (s, run) = f
+        .outcome(
+            "stop-3",
+            &run,
+            3,
+            json!({"status": "delivered", "received_by": "Example Receiver",
+                   "collected": {"method": "cash", "amount": "300.00"}}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{run}");
+    let (s, run) = f
+        .outcome(
+            "stop-2",
+            &run,
+            2,
+            json!({"status": "delivered", "received_by": "Example Receiver"}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{run}");
+
+    // The driver handed in 20 short, shown the same day.
+    let cash = f.get(&f.packer, &format!("{RUNS}/{}/cash", id(&run))).await;
+    assert_eq!(
+        (
+            &cash["expected"],
+            &cash["collected_cash"],
+            &cash["difference"],
+            &cash["short"]
+        ),
+        (
+            &json!("320.00"),
+            &json!("300.00"),
+            &json!("-20.00"),
+            &json!(true)
+        ),
+        "{cash}"
+    );
+    let day = f.get(&f.finance, "/api/v1/finance/day").await;
+    assert_eq!(day["runs"][0]["short"], true, "{day}");
+    assert_eq!(day["releases"][0]["kind"], "deliver_on_credit", "{day}");
+    let to_invoice: Vec<&Value> = day["to_invoice"]
+        .as_array()
+        .expect("to invoice")
+        .iter()
+        .map(|o| &o["order_id"])
+        .collect();
+    assert_eq!(
+        to_invoice,
+        [&a["id"], &b["id"]],
+        "paid and delivered, not D"
+    );
+    // The run is finished: the link shows nothing.
+    assert_eq!(page(token).await.0, StatusCode::NOT_FOUND);
+}

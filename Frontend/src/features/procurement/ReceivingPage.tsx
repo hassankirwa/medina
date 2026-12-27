@@ -46,6 +46,7 @@ import { OrderStatusBadge } from "./OrdersPage";
 import { Chip, ProcurementShell, SoonButton } from "./ProcurementShell";
 import { awaiting, baseUnits } from "./quantities";
 import { DraftReceiving, PostedReceiving } from "./ReceivingQa";
+import { LandedCosts } from "./LandedCosts";
 
 // ---------------------------------------------------------------- list
 
@@ -1036,6 +1037,8 @@ export function ReceiptPage({ receiptId }: { receiptId: string }) {
                 )}
               </div>
             </section>
+
+            <LandedCosts receipt={r} canEdit={!!canAct} />
 
             {r.status === "draft" ? (
               <DraftReceiving receipt={r} />

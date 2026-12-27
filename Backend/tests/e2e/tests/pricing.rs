@@ -984,3 +984,70 @@ async fn costs_and_settings_stay_inside_the_organization(pool: PgPool) {
         json!({"effective": null, "pending": []})
     );
 }
+
+/// Plan `finance-revision` 10B: VAT charged on the transport of exempt goods cannot be claimed
+/// back, so it is part of their cost. 100,000 of goods + 5,000 transport + 800 VAT on the
+/// transport lands at 105,800.
+#[sqlx::test(migrations = "../../migrations")]
+async fn vat_on_the_transport_of_exempt_goods_is_their_cost(pool: PgPool) {
+    let d = Desk::new(pool.clone()).await;
+    let main = d.w.main.id.as_uuid();
+    let product: Uuid = sqlx::query_scalar("SELECT product_id FROM skus WHERE id = $1")
+        .bind(d.sku)
+        .fetch_one(&pool)
+        .await
+        .expect("product");
+    // Finance proposes the class; a second person (the director) approves it.
+    let (status, proposed) = d
+        .post(
+            &d.finance,
+            "/api/v1/finance/vat-classes",
+            json!({"proposals": [{"product_id": product, "vat_class": "exempt",
+                   "hs_code": "3004.90", "reason": "HS 3004.90, VAT Act First Schedule",
+                   "valid_from": "2026-01-01"}]}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{proposed}");
+    let class = &proposed[0];
+    assert_eq!(class["hs_code"], "300490");
+    let (status, approved) = d
+        .post(
+            &d.director,
+            &format!("/api/v1/finance/vat-classes/{}/decision", id(class)),
+            json!({"action": "approve", "expected_version": class["version"]}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{approved}");
+    assert_eq!(approved["status"], "approved");
+
+    let order = d.issued_order(main, &[("box", 100, Some("1000.00"))]).await;
+    let receipt = d
+        .draft(
+            &order,
+            d.main_store,
+            "SYN-EX-1",
+            &[(1, 100, 0, "SYN-EX-1", None)],
+            json!([{"kind": "freight", "amount": "5000.00", "vat_amount": "800.00",
+                    "description": "Transport"}]),
+        )
+        .await;
+    assert_eq!(receipt["landed_costs"][0]["vat_amount"], "800.00");
+    let posted = d.posted(&receipt).await;
+    let line = &posted["lines"][0]["cost"];
+    assert_eq!(
+        (
+            &line["goods_value"],
+            &line["charges"],
+            &line["unrecoverable_vat"],
+            &line["landed_value"]
+        ),
+        (
+            &json!("100000.00"),
+            &json!("5000.00"),
+            &json!("800.00"),
+            &json!("105800.00")
+        ),
+        "{posted}"
+    );
+    assert_eq!(d.cost().await["stock_value"], "105800.00");
+}

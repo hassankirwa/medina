@@ -8,6 +8,7 @@ import { http, HttpResponse } from "msw";
 import type { Me, Schemas } from "../api/client";
 import { customerRecord } from "./customers";
 import { touchOrder, type StoredOrder } from "./salesOrders";
+import { noteCollected } from "./takePayment";
 import {
   at,
   fail,
@@ -334,6 +335,8 @@ export const dispatchHandlers = [
         recorded_by: me.user_id,
         recorded_by_name: me.display_name,
       });
+      if (b.collected && b.status !== "failed")
+        noteCollected(r.id, s.stop_no, s.order_id, b.collected, me);
       r.version += 1;
       if (r.stops.every((x) => x.status !== "pending")) {
         r.status = "completed";

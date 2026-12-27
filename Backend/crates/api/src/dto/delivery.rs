@@ -635,6 +635,22 @@ pub struct OutcomeRequest {
     pub delivered_on: Option<String>,
     #[serde(default)]
     pub lines: Vec<LineReportRequest>,
+    /// What the driver collected. A customer on cash terms pays before a stop is marked
+    /// delivered: the driver's collection, a payment already confirmed, or the head of
+    /// branch's delivery on credit. Less than was due shows as a shortage on the run.
+    pub collected: Option<CollectedRequest>,
+}
+
+/// Money the driver collected at a stop.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct CollectedRequest {
+    /// `cash` or `mpesa`.
+    #[schema(example = "cash")]
+    pub method: String,
+    #[schema(example = "2320.00")]
+    pub amount: String,
+    /// The M-Pesa code the customer showed, for `mpesa`.
+    pub code: Option<String>,
 }
 
 /// A confirmed order with held stock not yet on a pick list.

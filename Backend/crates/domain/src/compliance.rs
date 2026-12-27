@@ -101,6 +101,9 @@ catalogue_enum!(
         RetentionYearsStock => "records.retention_years_stock",
         RetentionYearsSales => "records.retention_years_sales",
         LayoutConfirmed => "layout.confirmed",
+        VatClassesRequired => "vat.classes_required",
+        PaymentsAlertRepeatMinutes => "payments.alert_repeat_minutes",
+        PaymentsEscalateMinutes => "payments.escalate_minutes",
     }
 );
 
@@ -129,6 +132,14 @@ pub struct OrgCompliance {
     pub retention_years_stock: i16,
     pub retention_years_sales: i16,
     pub layout_confirmed: bool,
+    /// When on, a product without an approved VAT class is neither sold nor invoiced
+    /// (plan `finance-revision` 10B).
+    pub vat_classes_required: bool,
+    /// A payment waiting for its order alerts again after this many minutes (accountant
+    /// default 2).
+    pub payments_alert_repeat_minutes: i16,
+    /// ... and reaches the head of branch after this many (accountant default 5).
+    pub payments_escalate_minutes: i16,
 }
 
 fn small(field: &str, raw: &str, min: i16, max: i16) -> Result<i16, SettingsError> {
@@ -238,6 +249,9 @@ impl OrgCompliance {
             K::RetentionYearsStock => self.retention_years_stock.to_string(),
             K::RetentionYearsSales => self.retention_years_sales.to_string(),
             K::LayoutConfirmed => self.layout_confirmed.to_string(),
+            K::VatClassesRequired => self.vat_classes_required.to_string(),
+            K::PaymentsAlertRepeatMinutes => self.payments_alert_repeat_minutes.to_string(),
+            K::PaymentsEscalateMinutes => self.payments_escalate_minutes.to_string(),
         }
     }
 
@@ -277,6 +291,11 @@ impl OrgCompliance {
             K::RetentionYearsStock => self.retention_years_stock = small(f, raw, 1, 50)?,
             K::RetentionYearsSales => self.retention_years_sales = small(f, raw, 1, 50)?,
             K::LayoutConfirmed => self.layout_confirmed = flag(f, raw)?,
+            K::VatClassesRequired => self.vat_classes_required = flag(f, raw)?,
+            K::PaymentsAlertRepeatMinutes => {
+                self.payments_alert_repeat_minutes = small(f, raw, 1, 60)?
+            }
+            K::PaymentsEscalateMinutes => self.payments_escalate_minutes = small(f, raw, 1, 240)?,
         }
         Ok(())
     }
@@ -287,6 +306,12 @@ impl OrgCompliance {
             return Err(invalid(
                 OrgSetting::ColdMinC.as_str(),
                 "must be below storage.cold_max_c",
+            ));
+        }
+        if self.payments_escalate_minutes <= self.payments_alert_repeat_minutes {
+            return Err(invalid(
+                OrgSetting::PaymentsEscalateMinutes.as_str(),
+                "must be longer than payments.alert_repeat_minutes",
             ));
         }
         // Plan 9.5: demo mode blocks PPB reporting and production eTIMS.
@@ -539,6 +564,13 @@ pub fn go_live_blockers(org: &OrgCompliance, sites: &[SiteForCheck]) -> Vec<Bloc
             "hall sizes and bins have not been confirmed against real measurements",
         ));
     }
+    if !org.vat_classes_required {
+        out.push(blocker(
+            "VAT_CLASSES_OFF",
+            None,
+            "products may still be sold without an approved VAT class",
+        ));
+    }
     for s in sites.iter().filter(|s| s.active) {
         let at = Some(s.branch_code.as_str());
         let Some(c) = &s.compliance else {
@@ -692,6 +724,9 @@ mod tests {
             retention_years_stock: 2,
             retention_years_sales: 5,
             layout_confirmed: false,
+            vat_classes_required: false,
+            payments_alert_repeat_minutes: 2,
+            payments_escalate_minutes: 5,
         }
     }
 
@@ -810,6 +845,7 @@ mod tests {
             [
                 ("DEMO_PREFIX", None),
                 ("LAYOUT_NOT_CONFIRMED", None),
+                ("VAT_CLASSES_OFF", None),
                 ("DEMO_GLN", Some("MAIN".into())),
                 ("DEMO_VALUE", Some("MAIN".into())),
                 ("DEMO_GLN", Some("NAKURU".into())),
@@ -826,6 +862,7 @@ mod tests {
         let mut live = org();
         live.company_prefix = "6161234".into();
         live.layout_confirmed = true;
+        live.vat_classes_required = true;
         let real = |code: &str, gln: &str, etims: Option<&str>| SiteCompliance {
             ppb_licence_no: Some("PPB/2027/0001".into()),
             ..demo_site(code, gln, etims)

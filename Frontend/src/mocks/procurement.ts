@@ -1216,6 +1216,13 @@ export const procurementHandlers = [
       received_on: merged.received_on,
       notes: merged.notes ?? null,
     });
+    if (body.landed_costs)
+      r.landed_costs = body.landed_costs.map((c) => ({
+        kind: c.kind,
+        amount: Number(c.amount).toFixed(2),
+        description: c.description ?? null,
+        vat_amount: c.vat_amount ? Number(c.vat_amount).toFixed(2) : null,
+      }));
     touch(r, me.user_id);
     return HttpResponse.json(receiptNames(r));
   }),

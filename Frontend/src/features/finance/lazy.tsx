@@ -143,3 +143,14 @@ export const NewWriteOffPage = lazy(() =>
 export const WriteOffPage = lazy(() =>
   import("./credit/WriteOffPages").then((m) => ({ default: m.WriteOffPage })),
 );
+
+// Take payment and payment on delivery (plan `finance-revision` F4).
+export const WaitingPage = lazy(() =>
+  import("./takePayment/WaitingPage").then((m) => ({ default: m.WaitingPage })),
+);
+export const FinanceDayPage = lazy(() =>
+  import("./takePayment/FinanceDayPage").then((m) => ({ default: m.FinanceDayPage })),
+);
+export const VatClassesPage = lazy(() =>
+  import("./vatClasses/VatClassesPage").then((m) => ({ default: m.VatClassesPage })),
+);

@@ -1605,6 +1605,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/delivery-runs/{run_id}/cash": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The run's expected / collected / difference. Requires `inventory.dispatch.post` at its
+     *     branch, or finance.
+     */
+    get: operations["get_run_cash"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/delivery-runs/{run_id}/dispatch": {
     parameters: {
       query?: never;
@@ -1620,6 +1640,43 @@ export interface paths {
      *     packed nothing moves. Needs `inventory.dispatch.post` at the site.
      */
     post: operations["dispatch_delivery_run"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/delivery-runs/{run_id}/driver-link": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * A new private link for the run's driver (the old one stops working). Requires
+     *     `inventory.dispatch.post` at the run's branch. The token is shown once.
+     */
+    post: operations["create_driver_link"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/delivery-runs/{run_id}/driver-link/cancel": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Cancels the run's driver link: the page shows nothing from then on. */
+    post: operations["cancel_driver_link"];
     delete?: never;
     options?: never;
     head?: never;
@@ -1664,6 +1721,26 @@ export interface paths {
      *     body is the file: a JPEG or PDF of up to 5 MiB. Needs `inventory.dispatch.post`.
      */
     put: operations["put_stop_scan"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/driver-runs/{token}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The driver's page, opened by the private link (no sign-in; BD-64): each stop and what to
+     *     collect, read-only. 404 once the link is cancelled or the run is finished.
+     */
+    get: operations["get_driver_run"];
+    put?: never;
     post?: never;
     delete?: never;
     options?: never;
@@ -2066,6 +2143,27 @@ export interface paths {
      *     payment is allocated to. Requires `finance.read` or `finance.counter`.
      */
     get: operations["customer_open_invoices"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/day": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Finance's same-day list: orders delivered and paid but not invoiced, the runs' cash with
+     *     any driver shortage, and the orders let go before payment. Requires `finance.read` or
+     *     `finance.manage` (a head of branch sees their branches' runs and releases).
+     */
+    get: operations["get_finance_day"];
     put?: never;
     post?: never;
     delete?: never;
@@ -2869,6 +2967,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/finance/reports/sales-by-vat-class": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * A month's issued sales by VAT treatment (standard, zero-rated, exempt) for the VAT return.
+     *     Same permissions as the list.
+     */
+    get: operations["sales_by_vat_class"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/finance/statement-imports": {
     parameters: {
       query?: never;
@@ -3109,6 +3227,64 @@ export interface paths {
     get: operations["statement_run_statements"];
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/vat-classes": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Products' VAT classes, newest first. Requires `finance.read`, `.manage` or `.approve`. */
+    get: operations["list_vat_classes"];
+    put?: never;
+    /**
+     * Proposes one product's class or many, all or none. Requires `finance.manage`; a second
+     *     person approves each.
+     */
+    post: operations["propose_vat_classes"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/vat-classes/unclassified": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Approved products with no approved VAT class today. Same permissions as the list. */
+    get: operations["list_unclassified_products"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/vat-classes/{id}/decision": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Approves or rejects a proposal (`finance.approve`, not its proposer), or withdraws it (its
+     *     proposer).
+     */
+    post: operations["decide_vat_class"];
     delete?: never;
     options?: never;
     head?: never;
@@ -4159,6 +4335,69 @@ export interface paths {
      *     409 `CODES_STOPPED`.
      */
     post: operations["check_payment_code"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/payment-takings/{id}/undo": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Undoes a receipt with a reason: its holds are released and the money stays on the
+     *     customer's account. Refused once goods of the order have left. Requires `finance.counter`
+     *     at the branch.
+     */
+    post: operations["undo_payment_taking"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/payments/waiting": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Payments waiting for their order, oldest first, with the branch's open cash orders they
+     *     may pay (exact matches first). Requires `customers.payment.confirm` (at its branches) or
+     *     finance.
+     */
+    get: operations["list_waiting_payments"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/payments/waiting/{receipt_id}/confirm": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Confirms a waiting payment for one order: the order is paid, or "KES 500 still to pay",
+     *     or the extra stays on the customer's account. Requires `customers.payment.confirm` at the
+     *     order's branch.
+     */
+    post: operations["confirm_waiting_payment"];
     delete?: never;
     options?: never;
     head?: never;
@@ -5227,6 +5466,83 @@ export interface paths {
      *     allocate, oldest first suggested). Requires `sales.order.confirm` at the site.
      */
     post: operations["allocate_sales_order_line"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/sales-orders/{order_id}/payment": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The order's payment: what is still to pay, whether the customer pays first, releases. */
+    get: operations["get_order_payment"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/sales-orders/{order_id}/payment-releases": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Lets a cash-terms order go before payment, with a reason: `hand_over_early` at the
+     *     counter, or `deliver_on_credit` before the driver leaves. Requires
+     *     `customers.balance.override` at the order's branch (head of branch). Listed on the day's
+     *     exceptions.
+     */
+    post: operations["release_order_payment"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/sales-orders/{order_id}/payment-takings": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The order's receipts, newest first. */
+    get: operations["list_order_payment_takings"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/sales-orders/{order_id}/take-payment": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Pays the order in one step with the customer's balance, M-Pesa codes and cash: all saved
+     *     or none, one receipt. Requires `finance.counter` at the order's branch, plus
+     *     `customers.payment.confirm` for codes and `customers.balance.use` for the balance.
+     */
+    post: operations["take_payment"];
     delete?: never;
     options?: never;
     head?: never;
@@ -8331,6 +8647,16 @@ export interface components {
       /** @description Why the run is not going out (1 to 500 characters). */
       reason: string;
     };
+    CandidateDto: {
+      customer_name: string;
+      due: string;
+      /** @description The payment is exactly what the order still has to pay. */
+      exact: boolean;
+      /** Format: uuid */
+      order_id: string;
+      /** Format: int32 */
+      order_number: number;
+    };
     CataloguePage: {
       items: components["schemas"]["CatalogueRecordDto"][];
       /**
@@ -8567,6 +8893,18 @@ export interface components {
     };
     /** @enum {string} */
     CodeCheckResultDto: "confirmed" | "not_seen" | "code_used" | "unreadable";
+    /** @description Money the driver collected at a stop. */
+    CollectedRequest: {
+      /** @example 2320.00 */
+      amount: string;
+      /** @description The M-Pesa code the customer showed, for `mpesa`. */
+      code?: string | null;
+      /**
+       * @description `cash` or `mpesa`.
+       * @example cash
+       */
+      method: string;
+    };
     /**
      * @description The kind of catalogue record a route works on.
      * @enum {string}
@@ -8668,6 +9006,19 @@ export interface components {
       expected_version: number;
       /** @description Asks a head of branch to let the order go ahead with an expired PPB licence. */
       licence_reason?: string | null;
+    };
+    ConfirmWaitingDto: {
+      /** @description "Paid", "KES 500 still to pay" or the extra left on account. */
+      message: string;
+      /** @description `paid`, `short` or `extra`. */
+      result: string;
+      taking: components["schemas"]["PaymentTakingDto"];
+    };
+    ConfirmWaitingRequest: {
+      /** @description The last 4 characters of the customer's code, when several orders wait for the amount. */
+      customer_code_end?: string | null;
+      /** Format: uuid */
+      order_id: string;
     };
     /** @enum {string} */
     ConfirmationDto:
@@ -10053,6 +10404,17 @@ export interface components {
       unit_code: string;
       unit_name: string;
     };
+    /** @description Approve, reject or withdraw a proposal. */
+    DecideVatClassRequest: {
+      /**
+       * @description `approve`, `reject` (with a note) or `withdraw` (the proposer).
+       * @example approve
+       */
+      action: string;
+      /** Format: int32 */
+      expected_version: number;
+      note?: string | null;
+    };
     DecisionRequest: {
       /** @description Required to reject, and to approve a credit or licence exception. */
       comment?: string | null;
@@ -10362,6 +10724,33 @@ export interface components {
        */
       linked: number;
     };
+    DriverLinkDto: {
+      path: string;
+      /** @description Shown once: the page is `/driver/{token}`. */
+      token: string;
+    };
+    /** @description The driver's page: read-only, no phones, balances or costs. */
+    DriverRunDto: {
+      branch_name: string;
+      driver?: string | null;
+      run_code: string;
+      run_date: string;
+      status: string;
+      stops: components["schemas"]["DriverStopDto"][];
+      vehicle?: string | null;
+    };
+    DriverStopDto: {
+      address?: string | null;
+      customer_name: string;
+      /** Format: int32 */
+      order_number?: number | null;
+      /** @description `paid`, `collect`, `on_credit` or `account`. */
+      payment: string;
+      status: string;
+      /** Format: int32 */
+      stop_no: number;
+      to_collect?: string | null;
+    };
     /**
      * @description Another customer that may be the same business. Also the shape of each entry in a
      *     `POSSIBLE_DUPLICATE` error's `details.candidates`.
@@ -10663,6 +11052,16 @@ export interface components {
       kind: string;
       /** @example Receivables control */
       name: string;
+    };
+    /** @description Finance's same-day list. */
+    FinanceDayDto: {
+      day: string;
+      /** @description Orders let go before payment (the day's exceptions). */
+      releases: components["schemas"]["PaymentReleaseDto"][];
+      /** @description Runs dispatched that day, with any driver shortage. */
+      runs: components["schemas"]["RunCashDto"][];
+      /** @description Delivered and paid, not yet invoiced. */
+      to_invoice: components["schemas"]["ToInvoiceDto"][];
     };
     FinanceExportDto: {
       credits: string;
@@ -11648,6 +12047,7 @@ export interface components {
       amount: string;
       description?: string | null;
       kind: components["schemas"]["LandedCostKindDto"];
+      vat_amount?: string | null;
     };
     /**
      * @description What an extra landed cost was for. Storage is never a landed cost (IAS 2).
@@ -11670,6 +12070,12 @@ export interface components {
        */
       description?: string | null;
       kind: components["schemas"]["LandedCostKindDto"];
+      /**
+       * @description The VAT the supplier charged on it, whole cents. Claimed back for taxed goods, added to
+       *     the cost of exempt ones.
+       * @example 560.00
+       */
+      vat_amount?: string | null;
     };
     LastPaymentDto: {
       amount: string;
@@ -12626,6 +13032,23 @@ export interface components {
        */
       unit_price?: string | null;
     };
+    /** @description An order's payment at the counter. */
+    OrderPaymentDto: {
+      /** @description The customer pays before goods are handed over. */
+      cash_terms: boolean;
+      /** Format: uuid */
+      customer_id: string;
+      customer_name: string;
+      /** @description Still to pay, VAT included, less what is set aside for it. */
+      due: string;
+      /** Format: uuid */
+      order_id: string;
+      /** Format: int32 */
+      order_number: number;
+      paid: boolean;
+      /** @description `hand_over_early`, `deliver_on_credit`. */
+      releases: string[];
+    };
     /** @description What confirming now would do (design O3). */
     OrderPreviewDto: {
       /**
@@ -12699,6 +13122,7 @@ export interface components {
      *     `failed`: nothing delivered, with `failure_reason`.
      */
     OutcomeRequest: {
+      collected?: components["schemas"]["CollectedRequest"] | null;
       /** @description `YYYY-MM-DD`; default the run's date. */
       delivered_on?: string | null;
       /** Format: int32 */
@@ -12952,6 +13376,31 @@ export interface components {
       /** Format: uuid */
       supplier_id: string;
     };
+    PaymentReleaseDto: {
+      /** Format: uuid */
+      branch_id: string;
+      branch_name: string;
+      customer_name: string;
+      /** Format: uuid */
+      id: string;
+      kind: string;
+      /** Format: uuid */
+      order_id: string;
+      /** Format: int32 */
+      order_number: number;
+      reason: string;
+      /** Format: date-time */
+      released_at: string;
+      released_by_name?: string | null;
+    };
+    PaymentReleaseRequest: {
+      /**
+       * @description `hand_over_early` or `deliver_on_credit` (before the driver leaves).
+       * @example deliver_on_credit
+       */
+      kind: string;
+      reason: string;
+    };
     /**
      * @description Why a payment was reversed.
      * @enum {string}
@@ -13013,6 +13462,59 @@ export interface components {
       total: string;
       /** Format: int32 */
       version: number;
+    };
+    /** @description One receipt. */
+    PaymentTakingDto: {
+      /** Format: uuid */
+      branch_id: string;
+      branch_name: string;
+      change_given: string;
+      /** Format: uuid */
+      customer_id: string;
+      customer_name: string;
+      /** @description What the order still had to pay, VAT included. */
+      due: string;
+      /** Format: uuid */
+      id: string;
+      lines: components["schemas"]["PaymentTakingLineDto"][];
+      on_account: string;
+      /** Format: uuid */
+      order_id: string;
+      /** Format: int32 */
+      order_number: number;
+      /** @example PT-MAIN-000001 */
+      reference: string;
+      /** @description `taken` or `undone`. */
+      status: string;
+      /** Format: date-time */
+      taken_at: string;
+      /** Format: uuid */
+      taken_by: string;
+      taken_by_name?: string | null;
+      undo_reason?: string | null;
+      /** Format: date-time */
+      undone_at?: string | null;
+      undone_by_name?: string | null;
+      /** Format: int32 */
+      version: number;
+    };
+    PaymentTakingLineDto: {
+      /**
+       * @description Recorded (M-Pesa: what arrived; cash: handed over less change given back) or, for the
+       *     balance, used.
+       */
+      amount: string;
+      /** @description Of it, set aside for the order. */
+      held: string;
+      /** Format: int32 */
+      line_no: number;
+      /** @description `balance`, `mpesa` or `cash`. */
+      method: string;
+      payment_code?: string | null;
+      /** Format: uuid */
+      payment_id?: string | null;
+      reference?: string | null;
+      tendered?: string | null;
     };
     /**
      * @description How long the customer has to pay: cash, or 7, 14, 30 or 60 days.
@@ -14472,6 +14974,11 @@ export interface components {
       /** @description HH:MM; blank: 07:00. */
       opens_at?: string | null;
     };
+    /** @description One product's class or many: all are saved or none. */
+    ProposeVatClassesRequest: {
+      /** @description 1-500. */
+      proposals: components["schemas"]["VatClassProposalRequest"][];
+    };
     /** @description An approved order as a document for the supplier. */
     PurchaseOrderDocumentDto: {
       /** Format: date-time */
@@ -14963,7 +15470,7 @@ export interface components {
        */
       goods_value: string;
       /**
-       * @description `goods_value + charges`, KES.
+       * @description `goods_value + charges + unrecoverable_vat`, KES.
        * @example 7850.00
        */
       landed_value: string;
@@ -14980,6 +15487,11 @@ export interface components {
       unit_cost: string;
       /** @description KES per order unit, excluding VAT; absent on free goods alone. */
       unit_price?: string | null;
+      /**
+       * @description The VAT on the landed costs this line carries as cost (exempt or unclassified goods).
+       * @example 0.00
+       */
+      unrecoverable_vat: string;
     };
     ReceiptLineDto: {
       /**
@@ -15780,6 +16292,22 @@ export interface components {
       bill_id: string;
       due_date: string;
       supplier_invoice: string;
+    };
+    /** @description A run's expected / collected / difference (negative: short). */
+    RunCashDto: {
+      branch_name: string;
+      collected_cash: string;
+      collected_mpesa: string;
+      difference: string;
+      driver?: string | null;
+      expected: string;
+      run_code: string;
+      run_date: string;
+      /** Format: uuid */
+      run_id: string;
+      short: boolean;
+      status: string;
+      stops: components["schemas"]["StopCashDto"][];
     };
     RunPage: {
       items: components["schemas"]["RunSummaryDto"][];
@@ -17268,6 +17796,17 @@ export interface components {
        */
       stock_value: string;
     };
+    StopCashDto: {
+      amount: string;
+      code?: string | null;
+      customer_name: string;
+      expected: string;
+      method: string;
+      /** Format: int32 */
+      order_number: number;
+      /** Format: int32 */
+      stop_no: number;
+    };
     /**
      * @description A packed sales order, or a transfer already dispatched by its own command.
      * @enum {string}
@@ -17570,6 +18109,23 @@ export interface components {
       supplier_id: string;
       supplier_name: string;
     };
+    /** @description One step that pays the order: any of balance, M-Pesa codes and cash. */
+    TakePaymentRequest: {
+      /**
+       * @description From the customer's confirmed balance at this branch, KES.
+       * @example 1000.00
+       */
+      balance?: string | null;
+      /**
+       * @description Cash handed over, KES.
+       * @example 2000.00
+       */
+      cash?: string | null;
+      /** @description Leave the change on the customer's account instead of giving it back. */
+      keep_change?: boolean;
+      /** @description The codes (or whole messages) the customer reads out; at most 5. */
+      mpesa_codes?: string[];
+    };
     TaskBranchDto: {
       /** Format: uuid */
       id: string;
@@ -17743,6 +18299,16 @@ export interface components {
        */
       kra_pin?: string | null;
       registered_name?: string | null;
+    };
+    ToInvoiceDto: {
+      branch_name: string;
+      customer_name: string;
+      delivered_on: string;
+      /** Format: uuid */
+      order_id: string;
+      /** Format: int32 */
+      order_number: number;
+      uninvoiced: string;
     };
     ToPickList: {
       /** @description Requested delivery date first, then the oldest confirmation. */
@@ -18137,6 +18703,19 @@ export interface components {
       /** @description The supplier's delivery note or invoice number on the receipt. */
       supplier_document: string;
     };
+    /** @description An approved product with no approved class today. */
+    UnclassifiedProductDto: {
+      /** Format: uuid */
+      product_id: string;
+      product_name: string;
+      /** @description The class waiting for a second person's decision, if any. */
+      proposed?: string | null;
+    };
+    UndoPaymentRequest: {
+      /** Format: int32 */
+      expected_version: number;
+      reason: string;
+    };
     UnmappedFormDto: {
       /** Format: int64 */
       rows: number;
@@ -18261,6 +18840,80 @@ export interface components {
     };
     /** @enum {string} */
     UserStatusDto: "invited" | "active" | "disabled";
+    VatClassDto: {
+      /** Format: date-time */
+      decided_at?: string | null;
+      /** Format: uuid */
+      decided_by?: string | null;
+      decided_by_name?: string | null;
+      decision_note?: string | null;
+      hs_code: string;
+      /** Format: uuid */
+      id: string;
+      kra_item_code?: string | null;
+      /** Format: uuid */
+      product_id: string;
+      product_name: string;
+      /** Format: date-time */
+      proposed_at: string;
+      /** Format: uuid */
+      proposed_by: string;
+      proposed_by_name?: string | null;
+      reason: string;
+      /** @description `proposed`, `approved`, `rejected` or `withdrawn`. */
+      status: string;
+      valid_from: string;
+      /** @description `exempt`, `zero_rated` or `standard`. */
+      vat_class: string;
+      /** @description How documents name it: `Exempt`, `Zero-rated` or `Standard`. */
+      vat_class_label: string;
+      /** Format: int32 */
+      version: number;
+    };
+    /** @description One product's class as proposed. */
+    VatClassProposalRequest: {
+      /**
+       * @description The customs tariff code the class is read from; dots and spaces are dropped.
+       * @example 3004.90
+       */
+      hs_code: string;
+      kra_item_code?: string | null;
+      /** Format: uuid */
+      product_id: string;
+      /**
+       * @description Why this class: the HS code and the schedule it falls under.
+       * @example HS 3004.90, VAT Act First Schedule Part I
+       */
+      reason: string;
+      /**
+       * @description Default today (Nairobi).
+       * @example 2027-01-01
+       */
+      valid_from?: string | null;
+      /**
+       * @description `exempt`, `zero_rated` or `standard`.
+       * @example exempt
+       */
+      vat_class: string;
+    };
+    /** @description A month's issued sales by VAT treatment, for the VAT return. */
+    VatClassSalesDto: {
+      from: string;
+      rows: components["schemas"]["VatClassSalesRowDto"][];
+      to: string;
+    };
+    /** @description Issued sales of one VAT treatment. */
+    VatClassSalesRowDto: {
+      gross: string;
+      /** @description `Standard`, `Zero-rated` or `Exempt`. */
+      label: string;
+      /** Format: int64 */
+      lines: number;
+      net: string;
+      /** @description `vat_standard`, `vat_zero` or `vat_exempt`. */
+      tax_kind: string;
+      vat: string;
+    };
     VatReliefDto: {
       /** @description The VAT relieved: Dr 2215 VAT bad-debt relief, Cr 6100 Bad debts. */
       amount: string;
@@ -18347,6 +19000,31 @@ export interface components {
     VersionRequest: {
       /** Format: int32 */
       expected_version: number;
+    };
+    /** @description A payment that arrived and waits for its order. */
+    WaitingPaymentDto: {
+      /** @description `new`, `repeat` (alert again) or `escalated` (the head of branch is told). */
+      alert: string;
+      amount: string;
+      /** Format: uuid */
+      branch_id: string;
+      branch_name: string;
+      /** @description Exact matches first. */
+      candidates: components["schemas"]["CandidateDto"][];
+      /** Format: int64 */
+      minutes_waiting: number;
+      /** @description Several orders of this amount: the last 4 characters of the customer's code decide. */
+      needs_customer_code: boolean;
+      /**
+       * Format: uuid
+       * @description One exact match: confirm it with one click.
+       */
+      one_click?: string | null;
+      payer_name?: string | null;
+      /** Format: uuid */
+      receipt_id: string;
+      /** Format: date-time */
+      received_at: string;
     };
     WarehouseLineDto: {
       /** Format: int64 */
@@ -23372,6 +24050,43 @@ export interface operations {
       };
     };
   };
+  get_run_cash: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        run_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RunCashDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
   dispatch_delivery_run: {
     parameters: {
       query?: never;
@@ -23415,6 +24130,86 @@ export interface operations {
       };
       /** @description INVALID_STATE (not planned, an order no longer packed, a transfer no longer dispatched), VERSION_CONFLICT or IDEMPOTENCY_CONFLICT */
       409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  create_driver_link: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        run_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DriverLinkDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  cancel_driver_link: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        run_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
         headers: {
           [name: string]: unknown;
         };
@@ -23567,6 +24362,35 @@ export interface operations {
       };
       /** @description VALIDATION_FAILED: file (not a JPEG or PDF) */
       422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_driver_run: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        token: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DriverRunDto"];
+        };
+      };
+      404: {
         headers: {
           [name: string]: unknown;
         };
@@ -24782,6 +25606,44 @@ export interface operations {
         };
       };
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_finance_day: {
+    parameters: {
+      query?: {
+        /** @description `YYYY-MM-DD`; default today (Nairobi). */
+        date?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FinanceDayDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
         headers: {
           [name: string]: unknown;
         };
@@ -26664,6 +27526,44 @@ export interface operations {
       };
     };
   };
+  sales_by_vat_class: {
+    parameters: {
+      query: {
+        /** @description `YYYY-MM`. */
+        month: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["VatClassSalesDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
   list_statement_imports: {
     parameters: {
       query?: {
@@ -27289,6 +28189,193 @@ export interface operations {
         };
       };
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_vat_classes: {
+    parameters: {
+      query?: {
+        /** @description `proposed`, `approved`, `rejected` or `withdrawn`. */
+        status?: string;
+        product_id?: string;
+        /** @description 1-1000, default 200. */
+        limit?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["VatClassDto"][];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  propose_vat_classes: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ProposeVatClassesRequest"];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["VatClassDto"][];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description an unknown product */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VAT_CLASS_PENDING */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_unclassified_products: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UnclassifiedProductDto"][];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  decide_vat_class: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DecideVatClassRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["VatClassDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT, VAT_CLASS_DECIDED, VAT_CLASS_SAME_DAY or SELF_APPROVAL */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
         headers: {
           [name: string]: unknown;
         };
@@ -30128,6 +31215,155 @@ export interface operations {
           "application/json": components["schemas"]["ErrorBody"];
         };
       };
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  undo_payment_taking: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UndoPaymentRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PaymentTakingDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description HANDED_OVER, VERSION_CONFLICT or already undone */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_waiting_payments: {
+    parameters: {
+      query?: {
+        branch_id?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["WaitingPaymentDto"][];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  confirm_waiting_payment: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        receipt_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ConfirmWaitingRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ConfirmWaitingDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description CUSTOMER_CODE_NEEDED, NOT_WAITING, ORDER_PAID or ORDER_CHANGED */
       409: {
         headers: {
           [name: string]: unknown;
@@ -33274,6 +34510,198 @@ export interface operations {
         };
       };
       /** @description VALIDATION_FAILED (quantity) */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_order_payment: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        order_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["OrderPaymentDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  release_order_payment: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        order_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PaymentReleaseRequest"];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PaymentReleaseDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description RELEASED, ORDER_PAID, NOT_CASH_TERMS or DRIVER_LEFT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_order_payment_takings: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        order_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PaymentTakingDto"][];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  take_payment: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        order_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["TakePaymentRequest"];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PaymentTakingDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description NOT_ENOUGH ("KES 500 still to pay"), ORDER_PAID, ORDER_CHANGED, MPESA_CODE, MPESA_OTHER_BRANCH, CODE_USED, CODES_STOPPED, OVERDUE_INVOICES or NOT_ENOUGH_BALANCE */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
       422: {
         headers: {
           [name: string]: unknown;

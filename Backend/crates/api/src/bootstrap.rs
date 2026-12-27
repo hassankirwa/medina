@@ -37,10 +37,11 @@ fn api_v1() -> Router<AppState> {
         audit, balance_holds, bins, branches, catalogue, collections, compliance, counts, credit,
         credit_notes, customer_hub, customer_imports, customer_payments, customers, delivery_runs,
         finance, finance_settings, goods_receipts, imports, invoices, me, month_end,
-        opening_invoices, payables, payment_accounts, payment_checker, payment_runs, pick_lists,
-        price_agreements, prices, pricing, products, purchase_orders, receivables, receiving_qa,
-        sales_orders, scanning, search, statement_runs, statements, stock, supplier_bills,
-        suppliers, tasks, telesales, transfers, users, vat_relief, warehouse, write_offs,
+        opening_invoices, payables, payment_accounts, payment_checker, payment_on_delivery,
+        payment_runs, pick_lists, price_agreements, prices, pricing, products, purchase_orders,
+        receivables, receiving_qa, sales_orders, scanning, search, statement_runs, statements,
+        stock, supplier_bills, suppliers, take_payment, tasks, telesales, transfers, users,
+        vat_classes, vat_relief, warehouse, write_offs,
     };
     Router::new()
         .route("/me", get(me::me))
@@ -372,6 +373,58 @@ fn api_v1() -> Router<AppState> {
             "/finance/payment-accounts",
             get(payment_accounts::branch_accounts),
         )
+        .route(
+            "/finance/vat-classes",
+            get(vat_classes::list).post(vat_classes::propose),
+        )
+        .route(
+            "/finance/vat-classes/unclassified",
+            get(vat_classes::unclassified),
+        )
+        .route(
+            "/finance/vat-classes/{id}/decision",
+            post(vat_classes::decide),
+        )
+        .route(
+            "/finance/reports/sales-by-vat-class",
+            get(vat_classes::sales_by_class),
+        )
+        .route(
+            "/sales-orders/{order_id}/take-payment",
+            post(take_payment::take),
+        )
+        .route(
+            "/sales-orders/{order_id}/payment-takings",
+            get(take_payment::for_order),
+        )
+        .route("/payment-takings/{id}/undo", post(take_payment::undo))
+        .route(
+            "/sales-orders/{order_id}/payment",
+            get(payment_on_delivery::order_payment),
+        )
+        .route(
+            "/sales-orders/{order_id}/payment-releases",
+            post(payment_on_delivery::release),
+        )
+        .route("/payments/waiting", get(payment_on_delivery::waiting))
+        .route(
+            "/payments/waiting/{receipt_id}/confirm",
+            post(payment_on_delivery::confirm_waiting),
+        )
+        .route(
+            "/delivery-runs/{run_id}/driver-link",
+            post(payment_on_delivery::create_link),
+        )
+        .route(
+            "/delivery-runs/{run_id}/driver-link/cancel",
+            post(payment_on_delivery::cancel_link),
+        )
+        .route("/driver-runs/{token}", get(payment_on_delivery::driver_run))
+        .route(
+            "/delivery-runs/{run_id}/cash",
+            get(payment_on_delivery::run_cash),
+        )
+        .route("/finance/day", get(payment_on_delivery::finance_day))
         .route(
             "/organization/document-details",
             get(finance_settings::document_details),

@@ -804,6 +804,28 @@ impl SalesOrderStore for PgDirectory {
             reset_lines(&mut tx, id, true).await?;
         }
         lock_customer(&mut tx, org, before.customer_id).await?;
+        // With VAT classes required, nothing unclassified is sold (plan `finance-revision` 10B).
+        let products: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT DISTINCT s.product_id FROM skus s
+             WHERE s.organization_id = $1 AND s.id = ANY($2)",
+        )
+        .bind(org.as_uuid())
+        .bind(
+            before
+                .lines
+                .iter()
+                .map(|l| l.sku_id.as_uuid())
+                .collect::<Vec<_>>(),
+        )
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let today: time::Date =
+            sqlx::query_scalar("SELECT (now() AT TIME ZONE 'Africa/Nairobi')::date")
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db)?;
+        super::vat_classes::require_classified(&mut tx, org, &products, today).await?;
 
         // What each line can reserve now: whole units, lines of one SKU in line order.
         let skus: BTreeSet<SkuId> = before.lines.iter().map(|l| l.sku_id).collect();

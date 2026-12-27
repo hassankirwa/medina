@@ -311,6 +311,12 @@ pub async fn outcome(
         .map(|d| date("delivered_on", d))
         .transpose()
         .map_err(|e| ctx.err(e))?;
+    let collected = req
+        .collected
+        .as_ref()
+        .map(|c| delivery::collected(&c.method, &c.amount, c.code.as_deref()))
+        .transpose()
+        .map_err(|e| ctx.err(e))?;
     let run = delivery::record_outcome(
         &state.directory,
         &p,
@@ -334,6 +340,7 @@ pub async fn outcome(
                     damaged: l.damaged,
                 })
                 .collect(),
+            collected,
         },
     )
     .await

@@ -96,7 +96,10 @@ pub struct LineCost {
     pub goods_value: Decimal,
     /// Its share of the receipt's extra landed costs, whole cents.
     pub charges: Decimal,
-    /// `goods_value + charges`.
+    /// Its share of the VAT on those costs that cannot be claimed back (its goods are exempt or
+    /// not classified; plan `finance-revision` 10B), whole cents. Zero otherwise.
+    pub unrecoverable_vat: Decimal,
+    /// `goods_value + charges + unrecoverable_vat`.
     pub landed_value: Decimal,
     /// `landed_value / base_quantity`, to [`COST_SCALE`] places.
     pub unit_cost: Decimal,
@@ -107,49 +110,41 @@ pub struct LineCost {
 /// go one each to the largest remainders (the earlier line on a tie). Free goods (bonus)
 /// count in the base quantity at no value, which lowers the unit cost: a discount in kind.
 pub fn landed_costs(lines: &[CostLine], charges: Decimal) -> Result<Vec<LineCost>, CostingError> {
+    landed_costs_with_vat(lines, charges, Decimal::ZERO, &[])
+}
+
+/// [`landed_costs`], plus the VAT charged on those costs (`vat`, whole cents). The VAT is
+/// spread the same way, by goods value; a line whose VAT is recoverable (`recoverable[i]`,
+/// taxed goods) leaves its share out of the cost, any other line adds it (plan
+/// `finance-revision` 10B: exempt goods bought for 100,000 with 5,000 transport and 800 VAT
+/// cost 105,800). A missing flag counts as not recoverable.
+pub fn landed_costs_with_vat(
+    lines: &[CostLine],
+    charges: Decimal,
+    vat: Decimal,
+    recoverable: &[bool],
+) -> Result<Vec<LineCost>, CostingError> {
     if lines.iter().any(|l| l.base_quantity <= 0) {
         return Err(CostingError::NoQuantity);
     }
-    let total = lines
-        .iter()
-        .try_fold(Decimal::ZERO, |sum, l| sum.checked_add(l.goods_value))
-        .ok_or(CostingError::Overflow)?;
-    let cent = Decimal::new(1, MONEY_SCALE);
-    let mut shares = vec![Decimal::ZERO; lines.len()];
-    if !charges.is_zero() {
-        if total.is_zero() {
-            return Err(CostingError::NoValueToSpread);
-        }
-        let mut remainders = Vec::with_capacity(lines.len());
-        let mut given = Decimal::ZERO;
-        for (i, l) in lines.iter().enumerate() {
-            let exact = charges
-                .checked_mul(l.goods_value)
-                .and_then(|v| v.checked_div(total))
-                .ok_or(CostingError::Overflow)?;
-            let floor = exact.round_dp_with_strategy(MONEY_SCALE, RoundingStrategy::ToZero);
-            shares[i] = floor;
-            given += floor;
-            remainders.push((exact - floor, i));
-        }
-        // Largest remainder first; equal remainders keep line order.
-        remainders.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
-        let mut left = charges - given;
-        for (_, i) in remainders {
-            if left <= Decimal::ZERO {
-                break;
-            }
-            shares[i] += cent;
-            left -= cent;
-        }
-    }
+    let values: Vec<Decimal> = lines.iter().map(|l| l.goods_value).collect();
+    let shares = spread(&values, charges)?;
+    let vat_shares = spread(&values, vat)?;
     lines
         .iter()
         .zip(shares)
-        .map(|(l, share)| {
+        .zip(vat_shares)
+        .enumerate()
+        .map(|(i, ((l, share), vat_share))| {
+            let unrecoverable_vat = if recoverable.get(i).copied().unwrap_or(false) {
+                Decimal::ZERO
+            } else {
+                vat_share
+            };
             let landed_value = l
                 .goods_value
                 .checked_add(share)
+                .and_then(|v| v.checked_add(unrecoverable_vat))
                 .ok_or(CostingError::Overflow)?;
             let unit_cost = landed_value
                 .checked_div(Decimal::from(l.base_quantity))
@@ -158,11 +153,53 @@ pub fn landed_costs(lines: &[CostLine], charges: Decimal) -> Result<Vec<LineCost
             Ok(LineCost {
                 goods_value: l.goods_value,
                 charges: share,
+                unrecoverable_vat,
                 landed_value,
                 unit_cost,
             })
         })
         .collect()
+}
+
+/// Spreads `amount` (whole cents) over `values` in proportion, in whole cents adding up to
+/// exactly `amount`: each share rounded down, the cents left over one each to the largest
+/// remainders (the earlier on a tie).
+fn spread(values: &[Decimal], amount: Decimal) -> Result<Vec<Decimal>, CostingError> {
+    let mut shares = vec![Decimal::ZERO; values.len()];
+    if amount.is_zero() {
+        return Ok(shares);
+    }
+    let total = values
+        .iter()
+        .try_fold(Decimal::ZERO, |sum, v| sum.checked_add(*v))
+        .ok_or(CostingError::Overflow)?;
+    if total.is_zero() {
+        return Err(CostingError::NoValueToSpread);
+    }
+    let cent = Decimal::new(1, MONEY_SCALE);
+    let mut remainders = Vec::with_capacity(values.len());
+    let mut given = Decimal::ZERO;
+    for (i, v) in values.iter().enumerate() {
+        let exact = amount
+            .checked_mul(*v)
+            .and_then(|x| x.checked_div(total))
+            .ok_or(CostingError::Overflow)?;
+        let floor = exact.round_dp_with_strategy(MONEY_SCALE, RoundingStrategy::ToZero);
+        shares[i] = floor;
+        given += floor;
+        remainders.push((exact - floor, i));
+    }
+    // Largest remainder first; equal remainders keep line order.
+    remainders.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+    let mut left = amount - given;
+    for (_, i) in remainders {
+        if left <= Decimal::ZERO {
+            break;
+        }
+        shares[i] += cent;
+        left -= cent;
+    }
+    Ok(shares)
 }
 
 /// The organization's average cost of a SKU after a receipt of `quantity` base units worth
@@ -289,6 +326,45 @@ mod tests {
 
     fn d(text: &str) -> Decimal {
         Decimal::from_str_exact(text).unwrap()
+    }
+
+    #[test]
+    fn vat_on_costs_of_exempt_goods_is_cost() {
+        // Plan finance-revision 10B: exempt goods 100,000, transport 5,000 + 800 VAT.
+        let exempt = landed_costs_with_vat(
+            &[line("100000.00", 1000)],
+            d("5000.00"),
+            d("800.00"),
+            &[false],
+        )
+        .unwrap();
+        assert_eq!(exempt[0].landed_value, d("105800.00"));
+        assert_eq!(exempt[0].unrecoverable_vat, d("800.00"));
+        // Taxed goods: the VAT is claimed back, not cost.
+        let taxed = landed_costs_with_vat(
+            &[line("100000.00", 1000)],
+            d("5000.00"),
+            d("800.00"),
+            &[true],
+        )
+        .unwrap();
+        assert_eq!(taxed[0].landed_value, d("105000.00"));
+        // Both on one delivery: the VAT is shared like the transport.
+        let mixed = landed_costs_with_vat(
+            &[line("75000.00", 10), line("25000.00", 10)],
+            d("5000.00"),
+            d("800.00"),
+            &[false, true],
+        )
+        .unwrap();
+        assert_eq!(
+            (
+                mixed[0].charges,
+                mixed[0].unrecoverable_vat,
+                mixed[1].unrecoverable_vat
+            ),
+            (d("3750.00"), d("600.00"), d("0"))
+        );
     }
 
     fn line(value: &str, base: i64) -> CostLine {

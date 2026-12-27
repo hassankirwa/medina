@@ -282,6 +282,9 @@ pub struct OutcomeInput {
     /// Defaults to the run's date.
     pub delivered_on: Option<Date>,
     pub lines: Vec<LineReport>,
+    /// What the driver collected (plan `finance-revision` F4): a customer on cash terms pays
+    /// before a stop is marked delivered.
+    pub collected: Option<crate::ports::payment_on_delivery::Collected>,
 }
 
 pub trait DeliveryStore: Send + Sync {

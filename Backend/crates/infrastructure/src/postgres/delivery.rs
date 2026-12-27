@@ -920,6 +920,8 @@ impl DeliveryStore for PgDirectory {
                 order_code(o.number)
             )));
         }
+        // A customer on cash terms has paid, or the head of branch let it go early (F4).
+        super::payment_on_delivery::require_paid_for_hand_over(&mut tx, org, id).await?;
         let lines: Vec<&WarehouseLine> = o.lines.iter().filter(|l| l.reserved > 0).collect();
         // Units the warehouse already picked and checked: they leave staging → transit → out.
         let packed: Vec<(i32, Uuid, Uuid, Uuid, i64)> = sqlx::query_as(
@@ -1816,6 +1818,20 @@ impl DeliveryStore for PgDirectory {
                 }
             }
             (StopKind::Order, Some(order)) => {
+                // Goods travel unpaid but are not handed over unpaid (F4).
+                super::payment_on_delivery::check_delivery_payment(
+                    &mut tx,
+                    meta,
+                    id,
+                    stop_id,
+                    order,
+                    matches!(
+                        input.status,
+                        StopStatus::Delivered | StopStatus::PartlyDelivered
+                    ),
+                    input.collected.as_ref(),
+                )
+                .await?;
                 let o = load_order(&mut tx, org, order, true)
                     .await?
                     .ok_or(AppError::NotFound("sales order"))?;

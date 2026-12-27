@@ -15,8 +15,9 @@ use medina_application::ports::receiving::GoodsReceipt;
 use medina_application::{AppError, AppResult};
 use medina_domain::costing::{
     CostChangeKind, CostLine, CostingError, average_after_receipt, average_after_reversal,
-    landed_costs, round_cost,
+    landed_costs_with_vat, round_cost,
 };
+use medina_domain::finance::vat_class::VatClass;
 use medina_domain::shared::amount::Decimal;
 use medina_domain::shared::ids::{
     CostChangeId, GoodsReceiptId, OrganizationId, PostingId, SkuId, UserId,
@@ -243,7 +244,34 @@ pub(crate) async fn cost_receipt(
         });
     }
     let charges: Decimal = receipt.landed_costs.iter().map(|c| c.amount).sum();
-    let costs = landed_costs(&lines, charges).map_err(costing_error)?;
+    let vat: Decimal = receipt
+        .landed_costs
+        .iter()
+        .filter_map(|c| c.vat_amount)
+        .sum();
+    // VAT on the charges is claimed back only for goods whose approved class allows it; an
+    // exempt or unclassified line carries its share as cost (plan `finance-revision` 10B).
+    let mut recoverable = Vec::with_capacity(receipt.lines.len());
+    if vat > Decimal::ZERO {
+        for line in &receipt.lines {
+            let class: Option<String> = sqlx::query_scalar(
+                "SELECT product_vat_class_on($1, s.product_id, $3)
+                 FROM skus s WHERE s.organization_id = $1 AND s.id = $2",
+            )
+            .bind(org.as_uuid())
+            .bind(line.sku_id.as_uuid())
+            .bind(receipt.received_on)
+            .fetch_one(&mut *conn)
+            .await
+            .map_err(db)?;
+            recoverable.push(
+                class
+                    .and_then(|c| c.parse::<VatClass>().ok())
+                    .is_some_and(VatClass::vat_recoverable),
+            );
+        }
+    }
+    let costs = landed_costs_with_vat(&lines, charges, vat, &recoverable).map_err(costing_error)?;
 
     let mut by_sku: BTreeMap<SkuId, (i64, Decimal)> = BTreeMap::new();
     for (((line, price), cost), costed) in receipt.lines.iter().zip(prices).zip(&costs).zip(&lines)
@@ -251,9 +279,9 @@ pub(crate) async fn cost_receipt(
         sqlx::query(
             "INSERT INTO goods_receipt_line_costs (goods_receipt_id, line_no, organization_id,
                  sku_id, base_quantity, unit_price, price_source, goods_value, charges,
-                 landed_value, unit_cost)
+                 landed_value, unit_cost, unrecoverable_vat)
              VALUES ($1, $2, $3, $4, $5, $6::numeric, $7, $8::numeric, $9::numeric,
-                 $10::numeric, $11::numeric)",
+                 $10::numeric, $11::numeric, $12::numeric)",
         )
         .bind(receipt.id.as_uuid())
         .bind(line.line_no)
@@ -266,6 +294,7 @@ pub(crate) async fn cost_receipt(
         .bind(cost.charges.to_string())
         .bind(cost.landed_value.to_string())
         .bind(cost.unit_cost.to_string())
+        .bind(cost.unrecoverable_vat.to_string())
         .execute(&mut *conn)
         .await
         .map_err(db)?;

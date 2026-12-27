@@ -120,6 +120,8 @@ export const WAREHOUSE_ERROR: Record<string, string> = {
   FORBIDDEN: "You don't have permission to do this at this branch.",
   PAYLOAD_TOO_LARGE: "The file is over 5 MB.",
   UNSUPPORTED_MEDIA_TYPE: "Keep a PDF or a JPEG photo of the signed note.",
+  NOT_PAID:
+    "This customer pays before the goods are handed over. Enter what the driver collected, or ask the head of branch to deliver on credit.",
 };
 
 // ------------------------------------------------------------------- sums

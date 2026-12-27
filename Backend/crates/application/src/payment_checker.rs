@@ -68,7 +68,7 @@ fn pairing_code() -> String {
 }
 
 /// 64 hex characters from two random UUIDs.
-fn device_token() -> String {
+pub(crate) fn device_token() -> String {
     format!(
         "{}{}",
         uuid::Uuid::new_v4().simple(),

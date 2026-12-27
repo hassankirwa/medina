@@ -520,97 +520,7 @@ impl BalanceHoldStore for PgDirectory {
         let ids = match claim::<Vec<CustomerBalanceHoldId>>(&mut tx, meta, SCOPE).await? {
             Claim::Replay(ids) => ids,
             Claim::Fresh => {
-                let by = user(meta)?;
-                let Some(first) = holds.first() else {
-                    return Err(AppError::internal("no holds to make"));
-                };
-                // One request at a time per order, so two cannot both fit its value.
-                sqlx::query(
-                    "SELECT 1 FROM sales_orders WHERE organization_id = $1 AND id = $2 FOR UPDATE",
-                )
-                .bind(org.as_uuid())
-                .bind(first.order.as_uuid())
-                .execute(&mut *tx)
-                .await
-                .map_err(db)?;
-                // Then the credits, in a fixed order, before any insert: a second request for
-                // the same money waits here and then sees the first, instead of both taking
-                // the foreign key's share lock and deadlocking on the upgrade.
-                let mut lines: Vec<Uuid> = holds.iter().map(|h| h.source_line.as_uuid()).collect();
-                lines.sort_unstable();
-                lines.dedup();
-                sqlx::query(
-                    "SELECT 1 FROM finance_open_items
-                     WHERE organization_id = $1 AND line_id = ANY($2)
-                     ORDER BY line_id FOR UPDATE",
-                )
-                .bind(org.as_uuid())
-                .bind(&lines)
-                .execute(&mut *tx)
-                .await
-                .map_err(db)?;
-                for h in holds {
-                    let status = if h.needs_approval() {
-                        HoldStatus::AwaitingApproval
-                    } else {
-                        HoldStatus::Held
-                    };
-                    sqlx::query(
-                        "INSERT INTO customer_balance_holds (id, organization_id, customer_id,
-                             order_id, source_line_id, amount, status, receiving_branch_id,
-                             selling_branch_id, cross_branch, overdue, request_reason, agreed_by,
-                             requested_by)
-                         VALUES ($1, $2, $3, $4, $5, $6::numeric,
-                                 $7::customer_balance_hold_status, $8, $9, $10, $11, $12, $13, $14)",
-                    )
-                    .bind(h.id.as_uuid())
-                    .bind(org.as_uuid())
-                    .bind(h.customer.as_uuid())
-                    .bind(h.order.as_uuid())
-                    .bind(h.source_line.as_uuid())
-                    .bind(h.amount.to_string())
-                    .bind(status.as_str())
-                    .bind(h.receiving_branch.map(|b| b.as_uuid()))
-                    .bind(h.selling_branch.as_uuid())
-                    .bind(h.cross_branch)
-                    .bind(h.overdue)
-                    .bind(h.reason.as_deref())
-                    .bind(&h.agreed_by)
-                    .bind(by.as_uuid())
-                    .execute(&mut *tx)
-                    .await
-                    .map_err(hold_refused)?;
-                    audit_hold(
-                        &mut tx,
-                        meta,
-                        "customers.balance_hold.requested",
-                        h.id,
-                        h.reason.as_deref(),
-                        json!({"order_id": h.order.as_uuid(),
-                               "source_line_id": h.source_line.as_uuid(),
-                               "amount": h.amount.to_string(), "status": status.as_str(),
-                               "cross_branch": h.cross_branch, "overdue": h.overdue,
-                               "agreed_by": h.agreed_by}),
-                    )
-                    .await?;
-                }
-                let fits: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-                    "SELECT COALESCE(sum(amount - applied_amount - released_amount), 0)
-                            <= sales_order_uninvoiced_value($1, $2)
-                     FROM customer_balance_holds WHERE order_id = $2 AND status IN {LIVE}"
-                )))
-                .bind(org.as_uuid())
-                .bind(first.order.as_uuid())
-                .fetch_one(&mut *tx)
-                .await
-                .map_err(db)?;
-                if !fits {
-                    return Err(AppError::Precondition {
-                        code: "HOLD_TOO_LARGE",
-                        message: "the holds would be more than the order still has to invoice"
-                            .into(),
-                    });
-                }
+                insert_holds(&mut tx, meta, holds).await?;
                 let ids: Vec<CustomerBalanceHoldId> = holds.iter().map(|h| h.id).collect();
                 complete(&mut tx, meta, SCOPE, &ids).await?;
                 ids
@@ -883,4 +793,104 @@ impl BalanceHoldStore for PgDirectory {
         tx.commit().await.map_err(hold_refused)?;
         Ok(())
     }
+}
+
+/// Makes `holds` (all on one order) inside the caller's transaction: locks the order and the
+/// credits, inserts and audits each, and refuses holds worth more than the order still has to
+/// invoice.
+pub(crate) async fn insert_holds(
+    conn: &mut PgConnection,
+    meta: &CommandMeta,
+    holds: &[NewHold],
+) -> AppResult<()> {
+    let org = meta.organization_id;
+    let by = user(meta)?;
+    let Some(first) = holds.first() else {
+        return Err(AppError::internal("no holds to make"));
+    };
+    // One request at a time per order, so two cannot both fit its value.
+    sqlx::query("SELECT 1 FROM sales_orders WHERE organization_id = $1 AND id = $2 FOR UPDATE")
+        .bind(org.as_uuid())
+        .bind(first.order.as_uuid())
+        .execute(&mut *conn)
+        .await
+        .map_err(db)?;
+    // Then the credits, in a fixed order, before any insert: a second request for
+    // the same money waits here and then sees the first, instead of both taking
+    // the foreign key's share lock and deadlocking on the upgrade.
+    let mut lines: Vec<Uuid> = holds.iter().map(|h| h.source_line.as_uuid()).collect();
+    lines.sort_unstable();
+    lines.dedup();
+    sqlx::query(
+        "SELECT 1 FROM finance_open_items
+             WHERE organization_id = $1 AND line_id = ANY($2)
+             ORDER BY line_id FOR UPDATE",
+    )
+    .bind(org.as_uuid())
+    .bind(&lines)
+    .execute(&mut *conn)
+    .await
+    .map_err(db)?;
+    for h in holds {
+        let status = if h.needs_approval() {
+            HoldStatus::AwaitingApproval
+        } else {
+            HoldStatus::Held
+        };
+        sqlx::query(
+            "INSERT INTO customer_balance_holds (id, organization_id, customer_id,
+                     order_id, source_line_id, amount, status, receiving_branch_id,
+                     selling_branch_id, cross_branch, overdue, request_reason, agreed_by,
+                     requested_by)
+                 VALUES ($1, $2, $3, $4, $5, $6::numeric,
+                         $7::customer_balance_hold_status, $8, $9, $10, $11, $12, $13, $14)",
+        )
+        .bind(h.id.as_uuid())
+        .bind(org.as_uuid())
+        .bind(h.customer.as_uuid())
+        .bind(h.order.as_uuid())
+        .bind(h.source_line.as_uuid())
+        .bind(h.amount.to_string())
+        .bind(status.as_str())
+        .bind(h.receiving_branch.map(|b| b.as_uuid()))
+        .bind(h.selling_branch.as_uuid())
+        .bind(h.cross_branch)
+        .bind(h.overdue)
+        .bind(h.reason.as_deref())
+        .bind(&h.agreed_by)
+        .bind(by.as_uuid())
+        .execute(&mut *conn)
+        .await
+        .map_err(hold_refused)?;
+        audit_hold(
+            &mut *conn,
+            meta,
+            "customers.balance_hold.requested",
+            h.id,
+            h.reason.as_deref(),
+            json!({"order_id": h.order.as_uuid(),
+                       "source_line_id": h.source_line.as_uuid(),
+                       "amount": h.amount.to_string(), "status": status.as_str(),
+                       "cross_branch": h.cross_branch, "overdue": h.overdue,
+                       "agreed_by": h.agreed_by}),
+        )
+        .await?;
+    }
+    let fits: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT COALESCE(sum(amount - applied_amount - released_amount), 0)
+                    <= sales_order_uninvoiced_value($1, $2)
+             FROM customer_balance_holds WHERE order_id = $2 AND status IN {LIVE}"
+    )))
+    .bind(org.as_uuid())
+    .bind(first.order.as_uuid())
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)?;
+    if !fits {
+        return Err(AppError::Precondition {
+            code: "HOLD_TOO_LARGE",
+            message: "the holds would be more than the order still has to invoice".into(),
+        });
+    }
+    Ok(())
 }

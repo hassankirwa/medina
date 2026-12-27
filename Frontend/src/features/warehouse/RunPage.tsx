@@ -27,6 +27,7 @@ import {
   type RunStop,
   type StopStatus,
 } from "./api";
+import { DriverLinkPanel, RunCashPanel } from "./RunMoney";
 import { DispatchShell } from "./shells";
 import {
   FAILURE_REASON_LABEL,
@@ -128,6 +129,8 @@ function Run({ run: r }: { run: DeliveryRun }) {
       </header>
       {dispatch.error && <ErrorNotice error={dispatch.error} friendly={WAREHOUSE_ERROR} />}
       {may && r.status === "planned" && <PlannedRunTools key={r.version} run={r} />}
+      {may && <DriverLinkPanel run={r} />}
+      <RunCashPanel run={r} />
       <ol className="flex flex-col gap-3">
         {r.stops.map((s) => (
           <Stop key={s.stop_no} run={r} stop={s} may={may} />
@@ -493,6 +496,9 @@ function OutcomeForm({
   const [reason, setReason] = useState("");
   const [counts, setCounts] = useState<Counts>({});
   const [missing, setMissing] = useState<string | null>(null);
+  const [method, setMethod] = useState<"cash" | "mpesa">("cash");
+  const [collected, setCollected] = useState("");
+  const [code, setCode] = useState("");
   const onTheRoad = (order.data?.lines ?? []).filter((l) => l.in_transit > 0);
 
   const submit = () => {
@@ -516,6 +522,8 @@ function OutcomeForm({
       lines?.some((l, i) => l.delivered + l.refused + l.damaged > (onTheRoad[i]?.in_transit ?? 0))
     )
       return setMissing("A line adds up to more than went out.");
+    if (status !== "failed" && collected.trim() && method === "mpesa" && !code.trim())
+      return setMissing("Type the M-Pesa code the customer showed.");
     setMissing(null);
     outcome.mutate(
       {
@@ -529,6 +537,14 @@ function OutcomeForm({
           failure_reason: status === "failed" ? failure : null,
           reason: reason.trim() || null,
           ...(lines ? { lines } : {}),
+          collected:
+            status !== "failed" && collected.trim()
+              ? {
+                  method,
+                  amount: collected.trim(),
+                  code: method === "mpesa" ? code.trim() : null,
+                }
+              : null,
         },
       },
       {
@@ -601,6 +617,41 @@ function OutcomeForm({
             ))}
           </select>
         </label>
+      )}
+      {status !== "failed" && (
+        <fieldset className="grid gap-3 sm:grid-cols-3">
+          <legend className="mb-1 text-sm font-semibold">
+            Collected by the driver (leave empty if nothing)
+          </legend>
+          <div className="flex items-center gap-4">
+            {(["cash", "mpesa"] as const).map((m) => (
+              <label key={m} className="flex items-center gap-2">
+                <input
+                  type="radio"
+                  name={`method-${s.stop_no}`}
+                  checked={method === m}
+                  onChange={() => setMethod(m)}
+                />
+                {m === "cash" ? "Cash" : "M-Pesa"}
+              </label>
+            ))}
+          </div>
+          <label className="flex flex-col gap-1 text-sm font-semibold">
+            Amount collected (KES)
+            <input
+              className={input}
+              inputMode="decimal"
+              value={collected}
+              onChange={(e) => setCollected(e.target.value)}
+            />
+          </label>
+          {method === "mpesa" && (
+            <label className="flex flex-col gap-1 text-sm font-semibold">
+              M-Pesa code
+              <input className={input} value={code} onChange={(e) => setCode(e.target.value)} />
+            </label>
+          )}
+        </fieldset>
       )}
       {status === "partly_delivered" && (
         <div className="flex flex-col gap-2">

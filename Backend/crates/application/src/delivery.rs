@@ -310,6 +310,47 @@ pub async fn dispatch_run<S: DeliveryStore>(
     store.dispatch_run(meta, id, expected_version).await
 }
 
+/// What the driver collected at a stop, checked: `cash` or `mpesa` (with its code), an
+/// amount in KES.
+pub fn collected(
+    method: &str,
+    amount: &str,
+    code: Option<&str>,
+) -> AppResult<crate::ports::payment_on_delivery::Collected> {
+    let method = method.trim();
+    if !matches!(method, "cash" | "mpesa") {
+        return Err(AppError::field("collected.method", "is cash or mpesa"));
+    }
+    let amount = medina_domain::finance::money::Money::parse("collected.amount", amount.trim())
+        .map_err(|e| AppError::field("collected.amount", e.to_string()))?;
+    let code = code
+        .map(|c| c.trim().to_ascii_uppercase())
+        .filter(|c| !c.is_empty());
+    match (&code, method) {
+        (None, "mpesa") => {
+            return Err(AppError::field(
+                "collected.code",
+                "the M-Pesa code the customer showed",
+            ));
+        }
+        (Some(_), "cash") => return Err(AppError::field("collected.code", "cash has no code")),
+        (Some(c), _)
+            if !(6..=20).contains(&c.len()) || !c.bytes().all(|b| b.is_ascii_alphanumeric()) =>
+        {
+            return Err(AppError::field(
+                "collected.code",
+                "an M-Pesa code is 6-20 letters and digits",
+            ));
+        }
+        _ => {}
+    }
+    Ok(crate::ports::payment_on_delivery::Collected {
+        method: method.to_owned(),
+        amount,
+        code,
+    })
+}
+
 /// Records a stop's outcome when the driver is back (G7, G8).
 pub async fn record_outcome<S: DeliveryStore>(
     store: &S,

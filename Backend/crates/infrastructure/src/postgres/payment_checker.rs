@@ -308,7 +308,7 @@ async fn wrong_in(conn: &mut PgConnection, org: OrganizationId, user: UserId) ->
     .map_err(db)
 }
 
-async fn attempt(
+pub(crate) async fn attempt(
     conn: &mut PgConnection,
     meta: &CommandMeta,
     branch: BranchId,

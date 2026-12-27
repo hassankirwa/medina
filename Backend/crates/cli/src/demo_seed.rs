@@ -29,12 +29,15 @@ use medina_application::ports::credit::{LimitDecision, LimitRequestStatus};
 use medina_application::ports::customers::{CustomerFilter, CustomerStore};
 use medina_application::ports::delivery::{OutcomeInput, PackInput, RunInput, StopRef};
 use medina_application::ports::fulfilment::{NewPickList, PickInput, PickTake};
+use medina_application::ports::payment_on_delivery::{Collected, PaymentOnDeliveryStore};
 use medina_application::ports::pricing::PriceStore;
 use medina_application::ports::sales_orders::{CancelInput, OrderFilter};
 use medina_application::ports::store::{IdentityStore, Organization, OrganizationStore};
 use medina_application::pricing::{self, ListChangeInput, ListLineInput};
 use medina_application::sales_orders::{self, ConfirmInput, DraftInput, DraftLineInput};
+use medina_application::take_payment::{self, TakeInput};
 use medina_application::telesales::{self, CallInput, CallbackInput, EndInput};
+use medina_domain::finance::money::Money;
 use medina_domain::pricing::PriceLevel;
 use medina_domain::sales::calls::{CallDirection, CallOutcome, CallPurpose, CallStatus};
 use medina_domain::sales::customers::{
@@ -118,6 +121,44 @@ impl<'a> World<'a> {
 
     pub(crate) fn key(&self, step: &str) -> IdempotencyKey {
         prefixed_key(PREFIX, step)
+    }
+
+    /// What a customer on cash terms still has to pay for the order, if anything.
+    async fn cash_due(&self, order: SalesOrderId) -> anyhow::Result<Option<Money>> {
+        let pay = self
+            .store
+            .order_payment(self.warehouse.organization_id(), order)
+            .await?
+            .context("order payment")?;
+        Ok((pay.cash_terms && pay.due > Money::ZERO).then_some(pay.due))
+    }
+
+    /// Takes the exact cash a customer on cash terms owes before the goods are handed over.
+    async fn pay_cash(
+        &self,
+        who: &Principal,
+        order: SalesOrderId,
+        step: &str,
+    ) -> anyhow::Result<()> {
+        let Some(due) = self.cash_due(order).await? else {
+            return Ok(());
+        };
+        take_payment::take(
+            self.store,
+            who,
+            self.request(),
+            self.key(step),
+            order,
+            &TakeInput {
+                balance: None,
+                mpesa_codes: vec![],
+                cash: Some(due.to_string()),
+                keep_change: false,
+            },
+        )
+        .await
+        .context("take payment")?;
+        Ok(())
     }
 
     pub(crate) fn request(&self) -> Option<String> {
@@ -1187,6 +1228,9 @@ impl World<'_> {
         if spec.fulfilment == Fulfilment::Collect {
             // Collected at the counter: handed over straight from the shelf.
             if view.order.status != OrderStatus::Delivered {
+                // A customer on cash terms pays at the counter first (finance F4).
+                self.pay_cash(&self.head_main, id, &key("take-payment"))
+                    .await?;
                 delivery::hand_over(
                     self.store,
                     &self.warehouse,
@@ -1356,6 +1400,15 @@ impl World<'_> {
             if stop.status != StopStatus::Pending {
                 continue;
             }
+            // A customer on cash terms pays the driver (finance F4).
+            let collected = match stop.order_id {
+                Some(order) => self.cash_due(order).await?.map(|amount| Collected {
+                    method: "cash".into(),
+                    amount,
+                    code: None,
+                }),
+                None => None,
+            };
             run = delivery::record_outcome(
                 self.store,
                 driver,
@@ -1370,6 +1423,7 @@ impl World<'_> {
                     received_by: Some("Received at the counter (demo)".into()),
                     delivered_on: None,
                     lines: vec![],
+                    collected,
                 },
             )
             .await

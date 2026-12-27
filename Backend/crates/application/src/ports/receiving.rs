@@ -24,6 +24,10 @@ pub struct LandedCharge {
     #[serde(with = "decimal_text")]
     pub amount: Decimal,
     pub description: Option<String>,
+    /// The VAT charged on it, if any. Claimed back for taxed goods; part of the cost of exempt
+    /// ones (plan `finance-revision` 10B).
+    #[serde(default, with = "decimal_text::option")]
+    pub vat_amount: Option<Decimal>,
 }
 
 /// What a posted receipt line cost, landed (BD-07). Recorded once, when the receipt posts.
@@ -43,6 +47,10 @@ pub struct ReceiptLineCost {
     /// This line's share of the receipt's landed costs, by value.
     #[serde(with = "decimal_text")]
     pub charges: Decimal,
+    /// This line's share of the VAT on the landed costs that cannot be claimed back (its
+    /// goods are exempt or have no approved VAT class).
+    #[serde(default, with = "decimal_text")]
+    pub unrecoverable_vat: Decimal,
     #[serde(with = "decimal_text")]
     pub landed_value: Decimal,
     /// Per base unit, 6 places.

@@ -7613,6 +7613,60 @@
         ]
       }
     },
+    "/api/v1/delivery-runs/{run_id}/cash": {
+      "get": {
+        "tags": [
+          "sales"
+        ],
+        "summary": "The run's expected / collected / difference. Requires `inventory.dispatch.post` at its\nbranch, or finance.",
+        "operationId": "get_run_cash",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunCashDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/delivery-runs/{run_id}/dispatch": {
       "post": {
         "tags": [
@@ -7679,6 +7733,115 @@
           },
           "409": {
             "description": "INVALID_STATE (not planned, an order no longer packed, a transfer no longer dispatched), VERSION_CONFLICT or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/delivery-runs/{run_id}/driver-link": {
+      "post": {
+        "tags": [
+          "sales"
+        ],
+        "summary": "A new private link for the run's driver (the old one stops working). Requires\n`inventory.dispatch.post` at the run's branch. The token is shown once.",
+        "operationId": "create_driver_link",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriverLinkDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/delivery-runs/{run_id}/driver-link/cancel": {
+      "post": {
+        "tags": [
+          "sales"
+        ],
+        "summary": "Cancels the run's driver link: the page shows nothing from then on.",
+        "operationId": "cancel_driver_link",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
             "content": {
               "application/json": {
                 "schema": {
@@ -7949,6 +8112,45 @@
             "bearer": []
           }
         ]
+      }
+    },
+    "/api/v1/driver-runs/{token}": {
+      "get": {
+        "tags": [
+          "sales"
+        ],
+        "summary": "The driver's page, opened by the private link (no sign-in; BD-64): each stop and what to\ncollect, read-only. 404 once the link is cancelled or the run is finished.",
+        "operationId": "get_driver_run",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriverRunDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/finance/accounts": {
@@ -9860,6 +10062,60 @@
             }
           },
           "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/finance/day": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Finance's same-day list: orders delivered and paid but not invoiced, the runs' cash with\nany driver shortage, and the orders let go before payment. Requires `finance.read` or\n`finance.manage` (a head of branch sees their branches' runs and releases).",
+        "operationId": "get_finance_day",
+        "parameters": [
+          {
+            "name": "date",
+            "in": "query",
+            "description": "`YYYY-MM-DD`; default today (Nairobi).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinanceDayDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
             "content": {
               "application/json": {
                 "schema": {
@@ -12881,6 +13137,60 @@
         ]
       }
     },
+    "/api/v1/finance/reports/sales-by-vat-class": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "A month's issued sales by VAT treatment (standard, zero-rated, exempt) for the VAT return.\nSame permissions as the list.",
+        "operationId": "sales_by_vat_class",
+        "parameters": [
+          {
+            "name": "month",
+            "in": "query",
+            "description": "`YYYY-MM`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VatClassSalesDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/finance/statement-imports": {
       "get": {
         "tags": [
@@ -13859,6 +14169,294 @@
             }
           },
           "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/finance/vat-classes": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Products' VAT classes, newest first. Requires `finance.read`, `.manage` or `.approve`.",
+        "operationId": "list_vat_classes",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "description": "`proposed`, `approved`, `rejected` or `withdrawn`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "product_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1-1000, default 200.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/VatClassDto"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Proposes one product's class or many, all or none. Requires `finance.manage`; a second\nperson approves each.",
+        "operationId": "propose_vat_classes",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProposeVatClassesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/VatClassDto"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "an unknown product",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VAT_CLASS_PENDING",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/finance/vat-classes/unclassified": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Approved products with no approved VAT class today. Same permissions as the list.",
+        "operationId": "list_unclassified_products",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/UnclassifiedProductDto"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/finance/vat-classes/{id}/decision": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Approves or rejects a proposal (`finance.approve`, not its proposer), or withdraws it (its\nproposer).",
+        "operationId": "decide_vat_class",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecideVatClassRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VatClassDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT, VAT_CLASS_DECIDED, VAT_CLASS_SAME_DAY or SELF_APPROVAL",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
             "content": {
               "application/json": {
                 "schema": {
@@ -18192,6 +18790,236 @@
             }
           },
           "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/payment-takings/{id}/undo": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Undoes a receipt with a reason: its holds are released and the money stays on the\ncustomer's account. Refused once goods of the order have left. Requires `finance.counter`\nat the branch.",
+        "operationId": "undo_payment_taking",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UndoPaymentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentTakingDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "HANDED_OVER, VERSION_CONFLICT or already undone",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/payments/waiting": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Payments waiting for their order, oldest first, with the branch's open cash orders they\nmay pay (exact matches first). Requires `customers.payment.confirm` (at its branches) or\nfinance.",
+        "operationId": "list_waiting_payments",
+        "parameters": [
+          {
+            "name": "branch_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/WaitingPaymentDto"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/payments/waiting/{receipt_id}/confirm": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Confirms a waiting payment for one order: the order is paid, or \"KES 500 still to pay\",\nor the extra stays on the customer's account. Requires `customers.payment.confirm` at the\norder's branch.",
+        "operationId": "confirm_waiting_payment",
+        "parameters": [
+          {
+            "name": "receipt_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmWaitingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfirmWaitingDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "CUSTOMER_CODE_NEEDED, NOT_WAITING, ORDER_PAID or ORDER_CHANGED",
             "content": {
               "application/json": {
                 "schema": {
@@ -23172,6 +24000,291 @@
           },
           "422": {
             "description": "VALIDATION_FAILED (quantity)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/sales-orders/{order_id}/payment": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "The order's payment: what is still to pay, whether the customer pays first, releases.",
+        "operationId": "get_order_payment",
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderPaymentDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/sales-orders/{order_id}/payment-releases": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Lets a cash-terms order go before payment, with a reason: `hand_over_early` at the\ncounter, or `deliver_on_credit` before the driver leaves. Requires\n`customers.balance.override` at the order's branch (head of branch). Listed on the day's\nexceptions.",
+        "operationId": "release_order_payment",
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaymentReleaseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentReleaseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "RELEASED, ORDER_PAID, NOT_CASH_TERMS or DRIVER_LEFT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/sales-orders/{order_id}/payment-takings": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "The order's receipts, newest first.",
+        "operationId": "list_order_payment_takings",
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PaymentTakingDto"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/sales-orders/{order_id}/take-payment": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Pays the order in one step with the customer's balance, M-Pesa codes and cash: all saved\nor none, one receipt. Requires `finance.counter` at the order's branch, plus\n`customers.payment.confirm` for codes and `customers.balance.use` for the balance.",
+        "operationId": "take_payment",
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TakePaymentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentTakingDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "NOT_ENOUGH (\"KES 500 still to pay\"), ORDER_PAID, ORDER_CHANGED, MPESA_CODE, MPESA_OTHER_BRANCH, CODE_USED, CODES_STOPPED, OVERDUE_INVOICES or NOT_ENOUGH_BALANCE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
             "content": {
               "application/json": {
                 "schema": {
@@ -34231,6 +35344,36 @@
           }
         }
       },
+      "CandidateDto": {
+        "type": "object",
+        "required": [
+          "order_id",
+          "order_number",
+          "customer_name",
+          "due",
+          "exact"
+        ],
+        "properties": {
+          "customer_name": {
+            "type": "string"
+          },
+          "due": {
+            "type": "string"
+          },
+          "exact": {
+            "type": "boolean",
+            "description": "The payment is exactly what the order still has to pay."
+          },
+          "order_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "order_number": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "CataloguePage": {
         "type": "object",
         "required": [
@@ -34976,6 +36119,32 @@
           "unreadable"
         ]
       },
+      "CollectedRequest": {
+        "type": "object",
+        "description": "Money the driver collected at a stop.",
+        "required": [
+          "method",
+          "amount"
+        ],
+        "properties": {
+          "amount": {
+            "type": "string",
+            "example": "2320.00"
+          },
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The M-Pesa code the customer showed, for `mpesa`."
+          },
+          "method": {
+            "type": "string",
+            "description": "`cash` or `mpesa`.",
+            "example": "cash"
+          }
+        }
+      },
       "Collection": {
         "type": "string",
         "description": "The kind of catalogue record a route works on.",
@@ -35278,6 +36447,46 @@
               "null"
             ],
             "description": "Asks a head of branch to let the order go ahead with an expired PPB licence."
+          }
+        }
+      },
+      "ConfirmWaitingDto": {
+        "type": "object",
+        "required": [
+          "result",
+          "message",
+          "taking"
+        ],
+        "properties": {
+          "message": {
+            "type": "string",
+            "description": "\"Paid\", \"KES 500 still to pay\" or the extra left on account."
+          },
+          "result": {
+            "type": "string",
+            "description": "`paid`, `short` or `extra`."
+          },
+          "taking": {
+            "$ref": "#/components/schemas/PaymentTakingDto"
+          }
+        }
+      },
+      "ConfirmWaitingRequest": {
+        "type": "object",
+        "required": [
+          "order_id"
+        ],
+        "properties": {
+          "customer_code_end": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The last 4 characters of the customer's code, when several orders wait for the amount."
+          },
+          "order_id": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },
@@ -39198,6 +40407,31 @@
           }
         }
       },
+      "DecideVatClassRequest": {
+        "type": "object",
+        "description": "Approve, reject or withdraw a proposal.",
+        "required": [
+          "action",
+          "expected_version"
+        ],
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "`approve`, `reject` (with a note) or `withdraw` (the proposer).",
+            "example": "approve"
+          },
+          "expected_version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "DecisionRequest": {
         "type": "object",
         "required": [
@@ -40062,6 +41296,109 @@
           }
         }
       },
+      "DriverLinkDto": {
+        "type": "object",
+        "required": [
+          "token",
+          "path"
+        ],
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "token": {
+            "type": "string",
+            "description": "Shown once: the page is `/driver/{token}`."
+          }
+        }
+      },
+      "DriverRunDto": {
+        "type": "object",
+        "description": "The driver's page: read-only, no phones, balances or costs.",
+        "required": [
+          "run_code",
+          "run_date",
+          "branch_name",
+          "status",
+          "stops"
+        ],
+        "properties": {
+          "branch_name": {
+            "type": "string"
+          },
+          "driver": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "run_code": {
+            "type": "string"
+          },
+          "run_date": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "stops": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DriverStopDto"
+            }
+          },
+          "vehicle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "DriverStopDto": {
+        "type": "object",
+        "required": [
+          "stop_no",
+          "customer_name",
+          "status",
+          "payment"
+        ],
+        "properties": {
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "customer_name": {
+            "type": "string"
+          },
+          "order_number": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "payment": {
+            "type": "string",
+            "description": "`paid`, `collect`, `on_credit` or `account`."
+          },
+          "status": {
+            "type": "string"
+          },
+          "stop_no": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "to_collect": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "DuplicateCandidateDto": {
         "type": "object",
         "description": "Another customer that may be the same business. Also the shape of each entry in a\n`POSSIBLE_DUPLICATE` error's `details.candidates`.",
@@ -40916,6 +42253,42 @@
           "name": {
             "type": "string",
             "example": "Receivables control"
+          }
+        }
+      },
+      "FinanceDayDto": {
+        "type": "object",
+        "description": "Finance's same-day list.",
+        "required": [
+          "day",
+          "to_invoice",
+          "runs",
+          "releases"
+        ],
+        "properties": {
+          "day": {
+            "type": "string"
+          },
+          "releases": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PaymentReleaseDto"
+            },
+            "description": "Orders let go before payment (the day's exceptions)."
+          },
+          "runs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RunCashDto"
+            },
+            "description": "Runs dispatched that day, with any driver shortage."
+          },
+          "to_invoice": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ToInvoiceDto"
+            },
+            "description": "Delivered and paid, not yet invoiced."
           }
         }
       },
@@ -43539,6 +44912,12 @@
           },
           "kind": {
             "$ref": "#/components/schemas/LandedCostKindDto"
+          },
+          "vat_amount": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -43577,6 +44956,14 @@
           },
           "kind": {
             "$ref": "#/components/schemas/LandedCostKindDto"
+          },
+          "vat_amount": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The VAT the supplier charged on it, whole cents. Claimed back for taxed goods, added to\nthe cost of exempt ones.",
+            "example": "560.00"
           }
         },
         "additionalProperties": false
@@ -46320,6 +47707,55 @@
         },
         "additionalProperties": false
       },
+      "OrderPaymentDto": {
+        "type": "object",
+        "description": "An order's payment at the counter.",
+        "required": [
+          "order_id",
+          "order_number",
+          "customer_id",
+          "customer_name",
+          "cash_terms",
+          "due",
+          "paid",
+          "releases"
+        ],
+        "properties": {
+          "cash_terms": {
+            "type": "boolean",
+            "description": "The customer pays before goods are handed over."
+          },
+          "customer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "customer_name": {
+            "type": "string"
+          },
+          "due": {
+            "type": "string",
+            "description": "Still to pay, VAT included, less what is set aside for it."
+          },
+          "order_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "order_number": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "paid": {
+            "type": "boolean"
+          },
+          "releases": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "`hand_over_early`, `deliver_on_credit`."
+          }
+        }
+      },
       "OrderPreviewDto": {
         "type": "object",
         "description": "What confirming now would do (design O3).",
@@ -46481,6 +47917,17 @@
           "status"
         ],
         "properties": {
+          "collected": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CollectedRequest",
+                "description": "What the driver collected. A customer on cash terms pays before a stop is marked\ndelivered: the driver's collection, a payment already confirmed, or the head of\nbranch's delivery on credit. Less than was due shows as a shortage on the run."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "delivered_on": {
             "type": [
               "string",
@@ -47210,6 +48657,77 @@
         },
         "additionalProperties": false
       },
+      "PaymentReleaseDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "order_id",
+          "order_number",
+          "customer_name",
+          "branch_id",
+          "branch_name",
+          "kind",
+          "reason",
+          "released_at"
+        ],
+        "properties": {
+          "branch_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "branch_name": {
+            "type": "string"
+          },
+          "customer_name": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "order_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "order_number": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "released_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "released_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "PaymentReleaseRequest": {
+        "type": "object",
+        "required": [
+          "kind",
+          "reason"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "description": "`hand_over_early` or `deliver_on_credit` (before the driver leaves).",
+            "example": "deliver_on_credit"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
       "PaymentReversalKindDto": {
         "type": "string",
         "description": "Why a payment was reversed.",
@@ -47394,6 +48912,169 @@
           "version": {
             "type": "integer",
             "format": "int32"
+          }
+        }
+      },
+      "PaymentTakingDto": {
+        "type": "object",
+        "description": "One receipt.",
+        "required": [
+          "id",
+          "reference",
+          "branch_id",
+          "branch_name",
+          "order_id",
+          "order_number",
+          "customer_id",
+          "customer_name",
+          "due",
+          "change_given",
+          "on_account",
+          "status",
+          "taken_by",
+          "taken_at",
+          "version",
+          "lines"
+        ],
+        "properties": {
+          "branch_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "branch_name": {
+            "type": "string"
+          },
+          "change_given": {
+            "type": "string"
+          },
+          "customer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "customer_name": {
+            "type": "string"
+          },
+          "due": {
+            "type": "string",
+            "description": "What the order still had to pay, VAT included."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PaymentTakingLineDto"
+            }
+          },
+          "on_account": {
+            "type": "string"
+          },
+          "order_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "order_number": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "reference": {
+            "type": "string",
+            "example": "PT-MAIN-000001"
+          },
+          "status": {
+            "type": "string",
+            "description": "`taken` or `undone`."
+          },
+          "taken_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "taken_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "taken_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "undo_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "undone_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "undone_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "PaymentTakingLineDto": {
+        "type": "object",
+        "required": [
+          "line_no",
+          "method",
+          "amount",
+          "held"
+        ],
+        "properties": {
+          "amount": {
+            "type": "string",
+            "description": "Recorded (M-Pesa: what arrived; cash: handed over less change given back) or, for the\nbalance, used."
+          },
+          "held": {
+            "type": "string",
+            "description": "Of it, set aside for the order."
+          },
+          "line_no": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "method": {
+            "type": "string",
+            "description": "`balance`, `mpesa` or `cash`."
+          },
+          "payment_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "payment_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "reference": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tendered": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -51394,6 +53075,22 @@
           }
         }
       },
+      "ProposeVatClassesRequest": {
+        "type": "object",
+        "description": "One product's class or many: all are saved or none.",
+        "required": [
+          "proposals"
+        ],
+        "properties": {
+          "proposals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VatClassProposalRequest"
+            },
+            "description": "1-500."
+          }
+        }
+      },
       "PurchaseOrderDocumentDto": {
         "type": "object",
         "description": "An approved order as a document for the supplier.",
@@ -52731,6 +54428,7 @@
           "price_source",
           "goods_value",
           "charges",
+          "unrecoverable_vat",
           "landed_value",
           "unit_cost"
         ],
@@ -52752,7 +54450,7 @@
           },
           "landed_value": {
             "type": "string",
-            "description": "`goods_value + charges`, KES.",
+            "description": "`goods_value + charges + unrecoverable_vat`, KES.",
             "example": "7850.00"
           },
           "price_source": {
@@ -52771,6 +54469,11 @@
               "null"
             ],
             "description": "KES per order unit, excluding VAT; absent on free goods alone."
+          },
+          "unrecoverable_vat": {
+            "type": "string",
+            "description": "The VAT on the landed costs this line carries as cost (exempt or unclassified goods).",
+            "example": "0.00"
           }
         }
       },
@@ -54606,6 +56309,68 @@
           },
           "supplier_invoice": {
             "type": "string"
+          }
+        }
+      },
+      "RunCashDto": {
+        "type": "object",
+        "description": "A run's expected / collected / difference (negative: short).",
+        "required": [
+          "run_id",
+          "run_code",
+          "run_date",
+          "branch_name",
+          "status",
+          "expected",
+          "collected_cash",
+          "collected_mpesa",
+          "difference",
+          "short",
+          "stops"
+        ],
+        "properties": {
+          "branch_name": {
+            "type": "string"
+          },
+          "collected_cash": {
+            "type": "string"
+          },
+          "collected_mpesa": {
+            "type": "string"
+          },
+          "difference": {
+            "type": "string"
+          },
+          "driver": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expected": {
+            "type": "string"
+          },
+          "run_code": {
+            "type": "string"
+          },
+          "run_date": {
+            "type": "string"
+          },
+          "run_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "short": {
+            "type": "boolean"
+          },
+          "status": {
+            "type": "string"
+          },
+          "stops": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StopCashDto"
+            }
           }
         }
       },
@@ -58828,6 +60593,45 @@
           }
         }
       },
+      "StopCashDto": {
+        "type": "object",
+        "required": [
+          "stop_no",
+          "order_number",
+          "customer_name",
+          "method",
+          "expected",
+          "amount"
+        ],
+        "properties": {
+          "amount": {
+            "type": "string"
+          },
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "customer_name": {
+            "type": "string"
+          },
+          "expected": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string"
+          },
+          "order_number": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "stop_no": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "StopKindDto": {
         "type": "string",
         "description": "A packed sales order, or a transfer already dispatched by its own command.",
@@ -59650,6 +61454,39 @@
           }
         }
       },
+      "TakePaymentRequest": {
+        "type": "object",
+        "description": "One step that pays the order: any of balance, M-Pesa codes and cash.",
+        "properties": {
+          "balance": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "From the customer's confirmed balance at this branch, KES.",
+            "example": "1000.00"
+          },
+          "cash": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Cash handed over, KES.",
+            "example": "2000.00"
+          },
+          "keep_change": {
+            "type": "boolean",
+            "description": "Leave the change on the customer's account instead of giving it back."
+          },
+          "mpesa_codes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The codes (or whole messages) the customer reads out; at most 5."
+          }
+        }
+      },
       "TaskBranchDto": {
         "type": "object",
         "required": [
@@ -60065,6 +61902,39 @@
           }
         },
         "additionalProperties": false
+      },
+      "ToInvoiceDto": {
+        "type": "object",
+        "required": [
+          "order_id",
+          "order_number",
+          "branch_name",
+          "customer_name",
+          "uninvoiced",
+          "delivered_on"
+        ],
+        "properties": {
+          "branch_name": {
+            "type": "string"
+          },
+          "customer_name": {
+            "type": "string"
+          },
+          "delivered_on": {
+            "type": "string"
+          },
+          "order_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "order_number": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "uninvoiced": {
+            "type": "string"
+          }
+        }
       },
       "ToPickList": {
         "type": "object",
@@ -61071,6 +62941,46 @@
           }
         }
       },
+      "UnclassifiedProductDto": {
+        "type": "object",
+        "description": "An approved product with no approved class today.",
+        "required": [
+          "product_id",
+          "product_name"
+        ],
+        "properties": {
+          "product_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "product_name": {
+            "type": "string"
+          },
+          "proposed": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The class waiting for a second person's decision, if any."
+          }
+        }
+      },
+      "UndoPaymentRequest": {
+        "type": "object",
+        "required": [
+          "expected_version",
+          "reason"
+        ],
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
       "UnmappedFormDto": {
         "type": "object",
         "required": [
@@ -61422,6 +63332,210 @@
           "disabled"
         ]
       },
+      "VatClassDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "product_id",
+          "product_name",
+          "vat_class",
+          "vat_class_label",
+          "hs_code",
+          "reason",
+          "valid_from",
+          "status",
+          "proposed_by",
+          "proposed_at",
+          "version"
+        ],
+        "properties": {
+          "decided_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "decided_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "decided_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "decision_note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hs_code": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kra_item_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "product_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "product_name": {
+            "type": "string"
+          },
+          "proposed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "proposed_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "proposed_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "description": "`proposed`, `approved`, `rejected` or `withdrawn`."
+          },
+          "valid_from": {
+            "type": "string"
+          },
+          "vat_class": {
+            "type": "string",
+            "description": "`exempt`, `zero_rated` or `standard`."
+          },
+          "vat_class_label": {
+            "type": "string",
+            "description": "How documents name it: `Exempt`, `Zero-rated` or `Standard`."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "VatClassProposalRequest": {
+        "type": "object",
+        "description": "One product's class as proposed.",
+        "required": [
+          "product_id",
+          "vat_class",
+          "hs_code",
+          "reason"
+        ],
+        "properties": {
+          "hs_code": {
+            "type": "string",
+            "description": "The customs tariff code the class is read from; dots and spaces are dropped.",
+            "example": "3004.90"
+          },
+          "kra_item_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "product_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why this class: the HS code and the schedule it falls under.",
+            "example": "HS 3004.90, VAT Act First Schedule Part I"
+          },
+          "valid_from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Default today (Nairobi).",
+            "example": "2027-01-01"
+          },
+          "vat_class": {
+            "type": "string",
+            "description": "`exempt`, `zero_rated` or `standard`.",
+            "example": "exempt"
+          }
+        }
+      },
+      "VatClassSalesDto": {
+        "type": "object",
+        "description": "A month's issued sales by VAT treatment, for the VAT return.",
+        "required": [
+          "from",
+          "to",
+          "rows"
+        ],
+        "properties": {
+          "from": {
+            "type": "string"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VatClassSalesRowDto"
+            }
+          },
+          "to": {
+            "type": "string"
+          }
+        }
+      },
+      "VatClassSalesRowDto": {
+        "type": "object",
+        "description": "Issued sales of one VAT treatment.",
+        "required": [
+          "tax_kind",
+          "label",
+          "lines",
+          "net",
+          "vat",
+          "gross"
+        ],
+        "properties": {
+          "gross": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string",
+            "description": "`Standard`, `Zero-rated` or `Exempt`."
+          },
+          "lines": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "net": {
+            "type": "string"
+          },
+          "tax_kind": {
+            "type": "string",
+            "description": "`vat_standard`, `vat_zero` or `vat_exempt`."
+          },
+          "vat": {
+            "type": "string"
+          }
+        }
+      },
       "VatReliefDto": {
         "type": "object",
         "required": [
@@ -61667,6 +63781,74 @@
           "expected_version": {
             "type": "integer",
             "format": "int32"
+          }
+        }
+      },
+      "WaitingPaymentDto": {
+        "type": "object",
+        "description": "A payment that arrived and waits for its order.",
+        "required": [
+          "receipt_id",
+          "branch_id",
+          "branch_name",
+          "amount",
+          "received_at",
+          "minutes_waiting",
+          "alert",
+          "candidates",
+          "needs_customer_code"
+        ],
+        "properties": {
+          "alert": {
+            "type": "string",
+            "description": "`new`, `repeat` (alert again) or `escalated` (the head of branch is told)."
+          },
+          "amount": {
+            "type": "string"
+          },
+          "branch_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "branch_name": {
+            "type": "string"
+          },
+          "candidates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CandidateDto"
+            },
+            "description": "Exact matches first."
+          },
+          "minutes_waiting": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "needs_customer_code": {
+            "type": "boolean",
+            "description": "Several orders of this amount: the last 4 characters of the customer's code decide."
+          },
+          "one_click": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "One exact match: confirm it with one click."
+          },
+          "payer_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "receipt_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "received_at": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },

@@ -57,6 +57,7 @@ import type { TransfersSearch } from "./features/transfers/TransfersPage";
 import * as CustomersLazy from "./features/customers/lazy";
 import { CustomersHostContext } from "./features/customers/host";
 import * as FinanceLazy from "./features/finance/lazy";
+import * as DriverLazy from "./features/driver/lazy";
 import * as SettingsLazy from "./features/settings/lazy";
 import type { JournalsSearch } from "./features/finance/JournalsPage";
 import { isEntryStatus } from "./features/finance/finance";
@@ -177,6 +178,19 @@ const sessionExpired = createRoute({
   validateSearch: redirectSearch,
   component: function SessionExpiredRoute() {
     return <SessionExpiredPage redirect={sessionExpired.useSearch().redirect} />;
+  },
+});
+
+// The driver's page (finance F4, BD-64): a private link, no sign-in, outside the app shell.
+const driverRun = createRoute({
+  getParentRoute: () => root,
+  path: "/driver/$token",
+  component: function DriverRunRoute() {
+    return (
+      <Loading>
+        <DriverLazy.DriverPage token={driverRun.useParams().token} />
+      </Loading>
+    );
   },
 });
 
@@ -1707,6 +1721,45 @@ const settingsPaymentChecker = createRoute({
   },
 });
 
+const financeVatClasses = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/settings/vat-classes",
+  component: function FinanceVatClassesRoute() {
+    return (
+      <Loading>
+        <FinanceLazy.VatClassesPage />
+      </Loading>
+    );
+  },
+});
+
+const waitingPayments = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/payments/waiting",
+  component: function WaitingPaymentsRoute() {
+    return (
+      <Loading>
+        <FinanceLazy.WaitingPage />
+      </Loading>
+    );
+  },
+});
+
+const financeDay = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/day",
+  validateSearch: (s: Record<string, unknown>): { date?: string } => ({
+    date: typeof s.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s.date) ? s.date : undefined,
+  }),
+  component: function FinanceDayRoute() {
+    return (
+      <Loading>
+        <FinanceLazy.FinanceDayPage date={financeDay.useSearch().date} />
+      </Loading>
+    );
+  },
+});
+
 const financeCreditControl = createRoute({
   getParentRoute: () => app,
   path: "/finance/settings/credit-control",
@@ -2333,6 +2386,7 @@ const routeTree = root.addChildren([
   sessionExpired,
   notSetUp,
   suspended,
+  driverRun,
   app.addChildren([
     selectBranch,
     workspace,
@@ -2411,6 +2465,9 @@ const routeTree = root.addChildren([
     settingsPaymentChecker,
     settingsLocations,
     financeCreditControl,
+    financeVatClasses,
+    waitingPayments,
+    financeDay,
     creditProfile,
     collections,
     writeOffs,

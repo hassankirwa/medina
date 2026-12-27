@@ -52,6 +52,8 @@ pub struct LandedCostInput {
     /// KES ex-VAT, whole cents.
     pub amount: String,
     pub description: Option<String>,
+    /// The VAT charged on it, whole cents; none when the supplier charged none.
+    pub vat_amount: Option<String>,
 }
 
 /// A new receipt as typed.
@@ -255,11 +257,21 @@ fn landed_costs(input: &[LandedCostInput], errors: &mut Vec<FieldError>) -> Vec<
                 None
             }
         };
-        if let (Some(kind), Some(amount), Some(description)) = (kind, amount, description) {
+        let vat_amount = match c.vat_amount.as_deref().map(str::trim) {
+            None | Some("") => Some(None),
+            Some(raw) => money("vat_amount", raw)
+                .map(Some)
+                .map_err(|(f, m)| push(errors, at(f), m))
+                .ok(),
+        };
+        if let (Some(kind), Some(amount), Some(description), Some(vat_amount)) =
+            (kind, amount, description, vat_amount)
+        {
             out.push(LandedCharge {
                 kind,
                 amount,
                 description,
+                vat_amount,
             });
         }
     }
@@ -688,11 +700,13 @@ mod tests {
                     kind: "freight".into(),
                     amount: "350.00".into(),
                     description: Some(" Truck ".into()),
+                    vat_amount: None,
                 },
                 LandedCostInput {
                     kind: "storage".into(),
                     amount: "0".into(),
                     description: None,
+                    vat_amount: None,
                 },
             ],
             ..good.clone()

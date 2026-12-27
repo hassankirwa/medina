@@ -91,6 +91,21 @@ const ORG_SETTINGS: { key: string; label: string; hint?: string; readOnly?: bool
     label: "Hall sizes and bins confirmed",
     hint: "true only once the site is measured",
   },
+  {
+    key: "vat.classes_required",
+    label: "Every product needs an approved VAT class",
+    hint: "true or false; when true, a product without one can't be invoiced",
+  },
+  {
+    key: "payments.alert_repeat_minutes",
+    label: "Remind about a waiting payment after (minutes)",
+    hint: "1-60",
+  },
+  {
+    key: "payments.escalate_minutes",
+    label: "Tell the head of branch after (minutes)",
+    hint: "1-240",
+  },
 ];
 
 const SITE_FIELDS: { key: string; label: string; hint?: string }[] = [

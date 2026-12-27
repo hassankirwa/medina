@@ -74,6 +74,9 @@ pub struct PaymentInput {
     /// revision F2): checked against `customers.payment.confirm`, at the branch the money
     /// arrived at; oldest first, no certificate.
     pub by_code: bool,
+    /// Taken for one order (Take payment, `finance-revision` F4): left unallocated so the
+    /// order's balance holds set it aside for its invoice.
+    pub for_order: bool,
 }
 
 /// Matches `total` to the invoices in order (oldest first), each up to its balance.
@@ -501,6 +504,7 @@ pub(crate) async fn prepare_payment<
     }
     let open = store.customer_open(org, customer_id).await?;
     let allocations = match &input.allocations {
+        None if input.for_order => Vec::new(),
         None => oldest_first(total, &open.invoices),
         Some(lines) => checked_allocation(
             lines,

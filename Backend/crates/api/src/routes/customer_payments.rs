@@ -121,6 +121,7 @@ pub async fn record_payment(
         confirm_duplicate: req.confirm_duplicate,
         statement_line: None,
         by_code: false,
+        for_order: false,
     };
     let payment =
         customer_payments::record_payment(&state.directory, &p, ctx.request_id.clone(), key, input)

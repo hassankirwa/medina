@@ -15,6 +15,7 @@
 use medina_application::invoicing::InvoiceDocument;
 use medina_application::ports::invoicing::SalesInvoiceLine;
 use medina_domain::finance::invoice::InvoiceStatus;
+use medina_domain::finance::settings::TaxKind;
 use medina_domain::sales::customers::DocumentStyle;
 
 use crate::pdf_image::Image;
@@ -83,7 +84,12 @@ fn row(p: &mut Page, brand: Option<&Brand>, y: i16, l: &SalesInvoiceLine) {
     );
     p.text(REGULAR, 9, TAX, y, &l.tax_code);
     p.right(REGULAR, 9, NET, y, &grouped(&l.net.to_string()));
-    p.right(REGULAR, 9, VAT, y, &grouped(&l.vat.to_string()));
+    // An exempt line says so, never "0.00" (plan `finance-revision` 10B rule 4).
+    if l.tax_kind == TaxKind::VatExempt {
+        p.right(REGULAR, 9, VAT, y, "Exempt");
+    } else {
+        p.right(REGULAR, 9, VAT, y, &grouped(&l.vat.to_string()));
+    }
     p.right(REGULAR, 9, RIGHT, y, &grouped(&l.gross.to_string()));
 }
 
@@ -262,7 +268,6 @@ mod tests {
     use medina_application::ports::invoicing::{Etims, SalesInvoice};
     use medina_domain::finance::invoice::Rounding;
     use medina_domain::finance::money::Money;
-    use medina_domain::finance::settings::TaxKind;
     use medina_domain::organization::documents::{DocumentDetails, DocumentDetailsInput};
     use medina_domain::shared::amount::Decimal;
     use medina_domain::shared::ids::*;

@@ -149,6 +149,10 @@ pub struct LandedCostRequest {
     /// 1-200 characters.
     #[schema(example = "Transport from Mombasa")]
     pub description: Option<String>,
+    /// The VAT the supplier charged on it, whole cents. Claimed back for taxed goods, added to
+    /// the cost of exempt ones.
+    #[schema(example = "560.00")]
+    pub vat_amount: Option<String>,
 }
 
 impl From<&LandedCostRequest> for LandedCostInput {
@@ -157,6 +161,7 @@ impl From<&LandedCostRequest> for LandedCostInput {
             kind: LandedCostKind::from(c.kind).as_str().into(),
             amount: c.amount.clone(),
             description: c.description.clone(),
+            vat_amount: c.vat_amount.clone(),
         }
     }
 }
@@ -168,6 +173,7 @@ pub struct LandedCostDto {
     #[schema(example = "3500.00")]
     pub amount: String,
     pub description: Option<String>,
+    pub vat_amount: Option<String>,
 }
 
 impl From<LandedCharge> for LandedCostDto {
@@ -175,6 +181,7 @@ impl From<LandedCharge> for LandedCostDto {
         Self {
             kind: c.kind.into(),
             amount: format!("{:.2}", c.amount),
+            vat_amount: c.vat_amount.map(|v| format!("{v:.2}")),
             description: c.description,
         }
     }
@@ -197,7 +204,10 @@ pub struct ReceiptLineCostDto {
     /// This line's share of the landed costs, by value, KES.
     #[schema(example = "350.00")]
     pub charges: String,
-    /// `goods_value + charges`, KES.
+    /// The VAT on the landed costs this line carries as cost (exempt or unclassified goods).
+    #[schema(example = "0.00")]
+    pub unrecoverable_vat: String,
+    /// `goods_value + charges + unrecoverable_vat`, KES.
     #[schema(example = "7850.00")]
     pub landed_value: String,
     /// `landed_value / base_quantity`: KES per base unit, 6 places (round only to show).
@@ -213,6 +223,7 @@ impl From<ReceiptLineCost> for ReceiptLineCostDto {
             price_source: c.price_source,
             goods_value: format!("{:.2}", c.goods_value),
             charges: format!("{:.2}", c.charges),
+            unrecoverable_vat: format!("{:.2}", c.unrecoverable_vat),
             landed_value: format!("{:.2}", c.landed_value),
             unit_cost: format!("{:.6}", c.unit_cost),
         }

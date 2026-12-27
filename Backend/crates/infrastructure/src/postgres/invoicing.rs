@@ -28,6 +28,7 @@ use medina_domain::finance::invoice::{
     InvoiceStatus, InvoiceTiming, InvoicingSettings, LineIn, Rounding, due_date, price, tax_on,
 };
 use medina_domain::finance::settings::{TaxKind, TaxSettings};
+use medina_domain::finance::vat_class::code_for_class;
 use medina_domain::sales::customers::PaymentTerms;
 use medina_domain::shared::amount::Decimal;
 use medina_domain::shared::ids::{
@@ -388,13 +389,30 @@ async fn draft(
         .map(|c| c.delivered_on)
         .max()
         .unwrap_or(first.delivered_on);
+    // An approved VAT class decides each line's code (plan `finance-revision` 10B); without
+    // one, the invoicing settings do, unless classes are required.
+    let products: Vec<Uuid> = group.iter().map(|c| c.product).collect();
+    let org = meta.organization_id;
+    super::vat_classes::require_classified(&mut *conn, org, &products, invoice_date).await?;
+    let classes = super::vat_classes::classes_on(&mut *conn, org, &products, invoice_date).await?;
     let mut taxed = Vec::with_capacity(group.len());
     for c in group {
+        let code = match classes.get(&c.product) {
+            Some(class) => {
+                code_for_class(tax, *class, invoice_date).ok_or_else(|| AppError::Precondition {
+                    code: "INVOICE_TAX",
+                    message: format!(
+                        "the tax settings have no {} code in force on {invoice_date}",
+                        class.label()
+                    ),
+                })?
+            }
+            None => invoicing.code_for(c.product),
+        };
         taxed.push(LineIn {
             quantity: c.quantity,
             unit_price: c.unit_price,
-            tax: tax_on(tax, invoicing.code_for(c.product), invoice_date)
-                .map_err(invoice_refused)?,
+            tax: tax_on(tax, code, invoice_date).map_err(invoice_refused)?,
         });
     }
     let priced = price(&taxed, invoicing.rounding).map_err(invoice_refused)?;

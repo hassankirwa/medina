@@ -113,6 +113,7 @@ fn line_cost(row: &PgRow) -> AppResult<Option<ReceiptLineCost>> {
         price_source: row.try_get("price_source").map_err(db)?,
         goods_value: required("goods_value")?,
         charges: required("charges")?,
+        unrecoverable_vat: required("unrecoverable_vat")?,
         landed_value: required("landed_value")?,
         unit_cost: required("unit_cost")?,
     }))
@@ -256,6 +257,7 @@ async fn load_lines(
                 c.unit_price::text AS cost_unit_price, c.price_source,
                 c.goods_value::text AS goods_value, c.charges::text AS charges,
                 c.landed_value::text AS landed_value, c.unit_cost::text AS unit_cost,
+                c.unrecoverable_vat::text AS unrecoverable_vat,
                 {LINE_QUALITY}
          FROM goods_receipt_lines r
          JOIN goods_receipts g ON g.id = r.goods_receipt_id
@@ -282,7 +284,8 @@ async fn load_charges(
     receipts: &[Uuid],
 ) -> AppResult<BTreeMap<Uuid, Vec<LandedCharge>>> {
     let rows = sqlx::query(
-        "SELECT goods_receipt_id, kind::text AS kind, amount::text AS amount, description
+        "SELECT goods_receipt_id, kind::text AS kind, amount::text AS amount, description,
+                vat_amount::text AS vat_amount
          FROM goods_receipt_charges
          WHERE goods_receipt_id = ANY($1) ORDER BY goods_receipt_id, charge_no",
     )
@@ -295,10 +298,15 @@ async fn load_charges(
         let receipt: Uuid = row.try_get("goods_receipt_id").map_err(db)?;
         let kind: String = row.try_get("kind").map_err(db)?;
         let amount: String = row.try_get("amount").map_err(db)?;
+        let vat: Option<String> = row.try_get("vat_amount").map_err(db)?;
         charges.entry(receipt).or_default().push(LandedCharge {
             kind: kind.parse().map_err(AppError::internal)?,
             amount: Decimal::from_str_exact(&amount).map_err(AppError::internal)?,
             description: row.try_get("description").map_err(db)?,
+            vat_amount: vat
+                .map(|v| Decimal::from_str_exact(&v))
+                .transpose()
+                .map_err(AppError::internal)?,
         });
     }
     Ok(charges)
@@ -318,8 +326,9 @@ async fn write_charges(
     for (i, c) in charges.iter().enumerate() {
         sqlx::query(
             "INSERT INTO goods_receipt_charges
-                (goods_receipt_id, charge_no, organization_id, kind, amount, description)
-             VALUES ($1, $2, $3, $4::landed_cost_kind, $5::numeric, $6)",
+                (goods_receipt_id, charge_no, organization_id, kind, amount, description,
+                 vat_amount)
+             VALUES ($1, $2, $3, $4::landed_cost_kind, $5::numeric, $6, $7::numeric)",
         )
         .bind(receipt)
         .bind(i16::try_from(i + 1).map_err(AppError::internal)?)
@@ -327,6 +336,7 @@ async fn write_charges(
         .bind(c.kind.as_str())
         .bind(c.amount.to_string())
         .bind(c.description.as_deref())
+        .bind(c.vat_amount.map(|v| v.to_string()))
         .execute(&mut *conn)
         .await
         .map_err(db)?;

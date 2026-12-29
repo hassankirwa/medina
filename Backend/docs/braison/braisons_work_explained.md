@@ -771,6 +771,35 @@ On Saturday 19 December Braison walked through the system again and wrote down w
 > **Where in the code:** `ProductStockPage.tsx` and `ProductDetailPage.tsx`; `OrderFormPage.tsx`, `OrderPage.tsx`, `OrdersPage.tsx` and `FindMedicines.tsx` in `Frontend/src/features/sales/`; `RENAMED` in `crates/cli/src/seed.rs` and `rename_seeded_user` in `crates/infrastructure/src/postgres/mod.rs`; `crates/api/src/purchase_order_pdf.rs`.
 > **How it was tested:** `a_long_item_name_takes_a_second_line` covers the PDF; the sales, inventory and transfers unit tests pass (105); the browser tests `sales-entry`, `sales-orders` and `transfers` pass at phone, tablet and desktop sizes.
 
+# Part 14: Work in My Tasks for the warehouse and receiving
+
+## The big picture
+
+In the same walkthrough a warehouse user could see that a stock transfer was approved but could not find where to send it out. Until now My Tasks listed only approvals. It now also lists work to do, so warehouse and receiving staff open one screen and see what is waiting for them.
+
+- **Transfers to send.** A transfer the head of the supplying branch approved shows for the warehouse there as "Transfer to dispatch". Opening it goes to the transfer, where the dispatch is recorded.
+- **Orders to pick, pack and send out.** A sales order shows as "Order to pick", then "Order to pack", then "Order to send out", the same stages as the warehouse board. The person who picked an order does not get it as a packing task, because packing is the second check; the head of the branch still does.
+- **Deliveries expected.** A purchase order sent to its supplier shows for whoever receives goods at that branch once its date is today or past, or when no date was agreed. Opening it starts the receipt for that order.
+- **Work is not an approval.** These tasks have no Approve or Reject button and never show under "Done by me". A task leaves the list when the work is done on its own screen.
+- **Easier transfers list.** On the transfers list the whole row opens the transfer, and the number looks like a link. The button "Confirm receipt" is now "Confirm received".
+
+> **Where in the code:** the five new task types in `crates/application/src/ports/tasks.rs`, who gets them in `crates/application/src/tasks.rs`, and the queries `transfers_to_dispatch`, `warehouse_orders` and `deliveries_expected` in `crates/infrastructure/src/postgres/tasks.rs`. On the web: `Frontend/src/features/tasks/labels.ts`, `Frontend/src/features/workspace/modules.ts`, and `TransfersPage.tsx` and `TransferPage.tsx` in `Frontend/src/features/transfers/`.
+> **How it was tested:** `work_waits_for_the_people_who_do_it` follows a transfer from request to approval and checks who sees it, and checks purchase orders due today, later and with no date; the demo seed test checks that the order tasks match the orders at each warehouse stage. The browser test `my-tasks` signs in as the warehouse operator and opens an order to pick.
+
+# Part 15: Delivery location and new customers on the order
+
+## The big picture
+
+The order form asks for less, and a salesperson can add a customer without leaving it.
+
+- **No wait for payment.** For a few days the system held a cash customer's order until finance confirmed the money. That was taken out before it reached the main version, because some customers pay the driver on delivery and their orders would never have left. A cash customer's order now goes straight to the warehouse when it is confirmed.
+- **Delivery location is a note box.** It replaces the Customer PO field and the Delivery list. It starts with the customer's saved address and can be retyped for one order. A place the customer did not have is saved to the customer when the order is confirmed, so the next order offers it. "Customer will collect" switches it off.
+- **A new customer is added on the order.** "Add new customer" asks four things: name, type, phone and delivery location. The customer is on cash terms, belongs to the order's branch, and needs no licence to be sold to. If the name or phone matches a customer already there, that customer is offered first.
+- **No walk-in sale.** Medina is not a shop, so the "Walk-in sale" button and channel are gone. Old walk-in orders still read as they did.
+
+> **Where in the code:** `delivery_at` and `remember_delivery` in `crates/application/src/sales_orders.rs`; `add_address` in `crates/application/src/customers.rs`. On the web: `DeliveryLocation.tsx`, `NewCustomerBox.tsx` and `newCustomer.ts` in `Frontend/src/features/sales/`, with `OrderFormPage.tsx` and `orders.ts`.
+> **How it was tested:** `a_cash_order_confirms_at_once_and_a_new_place_is_saved` confirms a cash customer's order through the web API; `a_typed_place_is_a_known_address_or_a_new_one` covers matching a typed place; On the web, unit tests cover the form, and the browser test `sales-entry` adds a new customer and confirms the order.
+
 # Key concepts
 
 ### From 2a

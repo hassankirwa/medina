@@ -5,8 +5,8 @@
 //!   available credit;
 //! - a callback or other outgoing call (U3): the call bar, "Callback order", the callback's
 //!   reason ("Callback completed when call outcome is saved");
-//! - an email or WhatsApp order typed in by hand (U4), and walk-in or other orders: the
-//!   provenance card (customer, subject, reference, customer PO, attachment, salesperson).
+//! - an email, WhatsApp or other order typed in by hand (U4): the provenance card (customer or
+//!   "Add new customer", subject, reference, delivery location, attachment, salesperson).
 //! The body is the same: "Find medicines" (FindMedicines) and "Current order" (CurrentOrder).
 //! "Save draft" writes the draft and stays (the order number appears); attachments picked
 //! before the first save are uploaded once the draft exists. "Review order" saves and opens the
@@ -32,7 +32,7 @@ import { inputClass } from "../../components/Form";
 import { useIdempotencyKey } from "../../lib/idempotency";
 import { useCustomer, type Customer } from "../customers/api";
 import { CustomerPicker } from "../customers/CustomerPicker";
-import { LEVEL_LABEL } from "../customers/labels";
+import { customerAccess, LEVEL_LABEL } from "../customers/labels";
 import { useCurrentMe } from "../me/MeContext";
 import { formatKes } from "../products/priceMath";
 import { Loading, NoAccess } from "../products/ProductsShell";
@@ -50,7 +50,9 @@ import {
   type SalesOrder,
 } from "./api";
 import { CurrentOrder } from "./CurrentOrder";
+import { DeliveryLocation } from "./DeliveryLocation";
 import { FindMedicines, type AddedSku, type PickedProduct } from "./FindMedicines";
+import { NewCustomerBox } from "./NewCustomerBox";
 import { attachmentProblem, entryChip, entryMode, entryTitle, type EntryMode } from "./orderEntry";
 import {
   apiOrderErrors,
@@ -65,6 +67,7 @@ import {
   orderBody,
   parseQuantity,
   salesAccess,
+  savedPlace,
   SOURCE_LABEL,
   type LineForm,
   type OrderErrors,
@@ -108,9 +111,7 @@ export function NewOrderPage({ channel, customer, call }: NewOrderSearch) {
         channel: channel ?? "phone",
         callback: Boolean(live.callback_id),
       })
-    : channel === "walk_in"
-      ? "Walk-in sale"
-      : "New order";
+    : "New order";
   const tab = call ? "desk" : "orders";
   if (!access.createSites.length)
     return (
@@ -224,7 +225,19 @@ function OrderFormView({
   const callback = useCallbackRecord(call?.callback_id);
 
   const customer = useCustomer(form.customer?.id ?? "");
-  const addresses = form.customer ? (customer.data?.addresses ?? []) : [];
+  const siteName =
+    access.createSites.find((s) => s.id === form.site_id)?.name ?? order?.site.name ?? "the branch";
+  // The delivery location starts with the customer's saved address, once for each customer
+  // chosen; a saved draft keeps what it has.
+  const [placedFor, setPlacedFor] = useState<string | null>(
+    order || initial.delivery_address ? (initial.customer?.id ?? null) : null,
+  );
+  const loaded = customer.data?.id === form.customer?.id ? customer.data : undefined;
+  if (loaded && placedFor !== loaded.id) {
+    setPlacedFor(loaded.id);
+    const saved = savedPlace(loaded.addresses);
+    if (saved && !form.delivery_address.trim()) setForm({ ...form, delivery_address: saved });
+  }
   // Whoever is signed in makes the sale; an order being edited keeps its salesperson.
   const salesperson = order?.salesperson_name ?? me.display_name;
   const createdBy = order?.created_by_name ?? me.display_name;
@@ -339,6 +352,7 @@ function OrderFormView({
           errors={errors}
           customer={customer.data}
           salesperson={salesperson}
+          siteName={siteName}
           pending={files}
           onChange={set}
           onPickFiles={pickFiles}
@@ -394,7 +408,7 @@ function OrderFormView({
           order={order}
           errors={errors}
           sites={access.createSites}
-          addresses={addresses}
+          deliveryHere={mode === "incoming" || mode === "callback"}
           today={today}
           saving={saving}
           open={openLines}
@@ -590,7 +604,7 @@ function Row({
   );
 }
 
-/** U4 (and walk-in, other): title, chip, the channel, and the provenance card. */
+/** U4 (and other): title, chip, the channel, and the provenance card. */
 function ManualHeader({
   mode,
   form,
@@ -598,6 +612,7 @@ function ManualHeader({
   errors,
   customer,
   salesperson,
+  siteName,
   pending,
   onChange,
   onPickFiles,
@@ -608,11 +623,15 @@ function ManualHeader({
   errors: OrderErrors;
   customer?: Customer;
   salesperson: string;
+  siteName: string;
   pending: File[];
   onChange: (patch: Partial<OrderForm>) => void;
   onPickFiles: (files: FileList | null) => void;
 }) {
   const view = useViewAttachment(order?.id ?? "");
+  const me = useCurrentMe();
+  const mayAdd = customerAccess(me).edit(form.site_id);
+  const [adding, setAdding] = useState(false);
   const town =
     customer?.addresses.find((a) => a.is_default)?.town ??
     customer?.addresses.find((a) => a.town)?.town ??
@@ -644,12 +663,7 @@ function ManualHeader({
                 name="channel"
                 className="sr-only"
                 checked={c === ch}
-                onChange={() =>
-                  onChange({
-                    channel: ch,
-                    ...(ch === "walk_in" ? { fulfilment: "collect" as const } : {}),
-                  })
-                }
+                onChange={() => onChange({ channel: ch })}
               />
               <ChannelIcon channel={ch} />
               {CHANNEL_LABEL[ch]}
@@ -679,25 +693,56 @@ function ManualHeader({
                 <button
                   type="button"
                   className="mt-1 text-sm font-semibold text-brand-700"
-                  onClick={() => onChange({ customer: null, delivery_label: "" })}
+                  onClick={() => onChange({ customer: null, delivery_address: "" })}
                 >
                   Change customer
                 </button>
               </div>
             </>
           ) : (
-            <div className="w-full">
-              <CustomerPicker
-                value={null}
-                error={errors.customer}
-                onChange={(cu) =>
-                  cu &&
-                  onChange({
-                    customer: { id: cu.id, code: cu.code, name: cu.name, status: cu.status },
-                    delivery_label: "",
-                  })
-                }
-              />
+            <div className="flex w-full flex-col gap-2">
+              {adding ? (
+                <NewCustomerBox
+                  branchId={form.site_id}
+                  branchName={siteName}
+                  onCancel={() => setAdding(false)}
+                  onUse={(cu) => {
+                    setAdding(false);
+                    onChange({ customer: cu, delivery_address: "" });
+                  }}
+                  onCreated={(cu, location) => {
+                    setAdding(false);
+                    onChange({
+                      customer: { id: cu.id, code: cu.code, name: cu.name, status: cu.status },
+                      fulfilment: "delivery",
+                      delivery_address: location,
+                    });
+                  }}
+                />
+              ) : (
+                <>
+                  <CustomerPicker
+                    value={null}
+                    error={errors.customer}
+                    onChange={(cu) =>
+                      cu &&
+                      onChange({
+                        customer: { id: cu.id, code: cu.code, name: cu.name, status: cu.status },
+                        delivery_address: "",
+                      })
+                    }
+                  />
+                  {mayAdd && (
+                    <button
+                      type="button"
+                      className="self-start font-semibold text-brand-700 underline underline-offset-2"
+                      onClick={() => setAdding(true)}
+                    >
+                      Add new customer
+                    </button>
+                  )}
+                </>
+              )}
             </div>
           )}
         </div>
@@ -719,13 +764,13 @@ function ManualHeader({
               onChange={(e) => onChange({ source_reference: e.target.value })}
             />
           </Row>
-          <Row icon={FileText} label="Customer PO">
-            <input
-              className={small}
-              value={form.customer_po}
-              onChange={(e) => onChange({ customer_po: e.target.value })}
-            />
-          </Row>
+          <DeliveryLocation
+            compact
+            form={form}
+            siteName={siteName}
+            error={errors.delivery}
+            onChange={onChange}
+          />
           <div className="grid grid-cols-[1.25rem_8.5rem_minmax(0,1fr)] items-start gap-2 text-sm">
             <Paperclip aria-hidden className="mt-1 size-4 text-ink-muted" />
             <span className="pt-0.5 text-ink">Attachment:</span>

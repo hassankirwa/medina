@@ -60,14 +60,23 @@ const APPROVALS = [
   "planning.suggestion.approve",
 ];
 
+// Work listed in My Tasks beside the approvals: dispatching transfers, picking, packing and
+// sending out orders, receiving deliveries.
+const TASK_WORK = [
+  "transfers.dispatch",
+  "inventory.pick",
+  "inventory.dispatch.post",
+  "inventory.receive.post",
+];
+
 export const modules: ModuleDef[] = [
   {
     id: "my-tasks",
     label: "My Tasks",
     icon: ClipboardCheck,
     description:
-      "Everything waiting for your decision in one place: reviews, approvals and releases.",
-    permissions: APPROVALS,
+      "Everything waiting for you in one place: approvals to decide, and warehouse and receiving work to do.",
+    permissions: [...APPROVALS, ...TASK_WORK],
     keywords: ["approvals", "inbox", "review", "pending", "checker"],
     arrivesWith:
       "Built: price changes, agreements, credit limits, transfers, purchase orders, catalogue and quality release; order exceptions join with sales orders",

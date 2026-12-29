@@ -123,6 +123,11 @@ pub struct DraftOrderRequest {
     pub fulfilment: FulfilmentDto,
     /// The label of one of the customer's addresses; default its default address.
     pub delivery_label: Option<String>,
+    /// Where to deliver, as typed (up to 300 characters); it wins over `delivery_label`. One
+    /// of the customer's addresses when the text matches it; otherwise a new place, saved to
+    /// the customer when the order is confirmed.
+    #[serde(default)]
+    pub delivery_address: Option<String>,
     /// YYYY-MM-DD.
     pub requested_delivery_on: Option<String>,
     pub note: Option<String>,
@@ -157,6 +162,7 @@ impl DraftOrderRequest {
             source_subject: r.source_subject.clone(),
             fulfilment: r.fulfilment.into(),
             delivery_label: r.delivery_label.clone(),
+            delivery_address: r.delivery_address.clone(),
             requested_delivery_on,
             note: r.note.clone(),
             lines: r

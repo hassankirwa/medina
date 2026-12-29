@@ -480,10 +480,24 @@ function readDraft(
     return fail(403, "FORBIDDEN", "sales.order.create at the site is required");
   let delivery: Order["delivery"] = null;
   if (body.fulfilment === "delivery") {
-    const a =
-      c.addresses.find((x) => x.label === body.delivery_label) ??
-      (body.delivery_label ? null : (c.addresses.find((x) => x.is_default) ?? null));
-    if (!a)
+    const typed = body.delivery_address?.trim();
+    const same = (x: { address: string; town?: string | null }) =>
+      [x.address, [x.address, x.town].filter(Boolean).join(", ")].some(
+        (t) => t.toLowerCase() === typed?.toLowerCase(),
+      );
+    const a = typed
+      ? (c.addresses.find(same) ?? null)
+      : (c.addresses.find((x) => x.label === body.delivery_label) ??
+        (body.delivery_label ? null : (c.addresses.find((x) => x.is_default) ?? null)));
+    if (typed && !a)
+      // A new place: kept as typed (the API saves it to the customer at confirmation).
+      delivery = {
+        label: `Address ${c.addresses.length + 1}`,
+        address: typed,
+        town: null,
+        route_id: null,
+      };
+    else if (!a)
       fields.push({ field: "delivery_label", message: "choose one of the customer's addresses" });
     else
       delivery = {

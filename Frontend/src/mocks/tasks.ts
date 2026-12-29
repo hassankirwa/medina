@@ -33,9 +33,14 @@ function who(request: Request): Me | null {
 
 function mayDecide(me: Me, s: TaskSource): boolean {
   if (s.checkedAt === null) return me.organization_permissions.includes(s.permission);
-  return me.branches.some(
-    (b) => b.branch.id === s.checkedAt && b.permissions.includes(s.permission),
-  );
+  const at = (permission: string) =>
+    me.branches.some((b) => b.branch.id === s.checkedAt && b.permissions.includes(permission));
+  // The packing check: a head of branch, or warehouse staff who did not pick the order.
+  if (s.task.type === "order_pack")
+    return (
+      at("sales.order.approve_exception") || (at(s.permission) && !s.makers.includes(me.user_id))
+    );
+  return at(s.permission);
 }
 
 function key(t: TaskSource["task"], decision: TaskSource["decision"]): string {
@@ -97,7 +102,8 @@ export const taskHandlers = [
       .map((s): Task => ({
         ...s.task,
         key: key(s.task, view === "done" ? s.decision : null),
-        self_created: view !== "done" && s.makers.includes(me.user_id),
+        self_created:
+          view !== "done" && s.task.type !== "order_pack" && s.makers.includes(me.user_id),
         decision: view === "done" ? s.decision : null,
         decided_at: view === "done" ? s.decidedAt : null,
       }))

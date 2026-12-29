@@ -1,6 +1,6 @@
 //! My Tasks shapes (plan `sales-customers`, phase 4; design X1).
 
-use medina_application::ports::tasks::{StakePart, TaskDecision, TaskType};
+use medina_application::ports::tasks::{StakePart, TaskDecision, TaskType, WorkStage};
 use medina_application::tasks::{Task, TaskView};
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
@@ -62,6 +62,18 @@ pub enum TaskTypeDto {
     /// A stock count (SC-<branch>-NNNNNN) submitted for review, for a holder of
     /// `inventory.count.approve` at its site who neither counted nor submitted it.
     StockCount,
+    /// Work: an approved transfer (TR number) waiting to leave its supplying site.
+    TransferDispatch,
+    /// Work: a sales order (SO number) with stock to pick or a pick list not finished.
+    OrderPick,
+    /// Work: a picked sales order (SO number) waiting for the packing check; not listed to
+    /// the one who picked it, unless a head of branch.
+    OrderPack,
+    /// Work: a packed sales order (SO number) still at its site.
+    OrderDispatch,
+    /// Work: a purchase order (PO number) sent to its supplier, due today or earlier or with
+    /// no date, for whoever receives at its site.
+    DeliveryExpected,
 }
 
 impl From<TaskType> for TaskTypeDto {
@@ -87,6 +99,11 @@ impl From<TaskType> for TaskTypeDto {
             TaskType::WriteOff => Self::WriteOff,
             TaskType::VatRelief => Self::VatRelief,
             TaskType::StockCount => Self::StockCount,
+            TaskType::TransferDispatch => Self::TransferDispatch,
+            TaskType::OrderPick => Self::OrderPick,
+            TaskType::OrderPack => Self::OrderPack,
+            TaskType::OrderDispatch => Self::OrderDispatch,
+            TaskType::DeliveryExpected => Self::DeliveryExpected,
         }
     }
 }
@@ -114,6 +131,11 @@ impl From<TaskTypeDto> for TaskType {
             TaskTypeDto::WriteOff => Self::WriteOff,
             TaskTypeDto::VatRelief => Self::VatRelief,
             TaskTypeDto::StockCount => Self::StockCount,
+            TaskTypeDto::TransferDispatch => Self::TransferDispatch,
+            TaskTypeDto::OrderPick => Self::OrderPick,
+            TaskTypeDto::OrderPack => Self::OrderPack,
+            TaskTypeDto::OrderDispatch => Self::OrderDispatch,
+            TaskTypeDto::DeliveryExpected => Self::DeliveryExpected,
         }
     }
 }
@@ -155,6 +177,37 @@ pub enum StakePartDto {
     },
     /// Why: a credit hold's reason, a broken promise's terms.
     Reason { text: String },
+    /// When a delivery is due; null when the order has no date.
+    Expected {
+        #[schema(example = "2026-12-31")]
+        on: Option<String>,
+    },
+    /// How far the warehouse is with an order.
+    Progress { stage: WorkStageDto },
+}
+
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkStageDto {
+    /// On a pick list that is not finished.
+    PickingStarted,
+    /// The last packing check sent it back to the picker.
+    SentBack,
+    /// Packed and on a delivery run that has not left.
+    OnRun,
+    /// Packed; the customer collects it.
+    Collect,
+}
+
+impl From<WorkStage> for WorkStageDto {
+    fn from(s: WorkStage) -> Self {
+        match s {
+            WorkStage::PickingStarted => Self::PickingStarted,
+            WorkStage::SentBack => Self::SentBack,
+            WorkStage::OnRun => Self::OnRun,
+            WorkStage::Collect => Self::Collect,
+        }
+    }
 }
 
 impl From<StakePart> for StakePartDto {
@@ -177,6 +230,10 @@ impl From<StakePart> for StakePartDto {
                 reason,
             },
             StakePart::Reason { text } => Self::Reason { text },
+            StakePart::Expected { on } => Self::Expected { on },
+            StakePart::Progress { stage } => Self::Progress {
+                stage: stage.into(),
+            },
         }
     }
 }

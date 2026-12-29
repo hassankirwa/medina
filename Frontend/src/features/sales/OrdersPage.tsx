@@ -32,7 +32,7 @@ import { Loading } from "../products/ProductsShell";
 import { telesalesAccess } from "../telesales/telesales";
 import { useSalesOrders, type SalesOrderSummary } from "./api";
 import {
-  CHANNELS,
+  ALL_CHANNELS,
   CHANNEL_LABEL,
   ORDER_ERROR,
   ORDER_STATUSES,
@@ -103,18 +103,11 @@ export function OrdersPage(search: OrdersSearch) {
             <p className="mt-1">
               {search.status === "awaiting_approval"
                 ? "Orders holding stock while a price, credit or licence exception waits for a decision."
-                : "One workflow for every channel: phone, WhatsApp, email and walk-in."}
+                : "One workflow for every channel: phone, WhatsApp and email."}
             </p>
           </div>
           {access.createSites.length > 0 && (
             <div className="flex flex-wrap gap-2">
-              <Link
-                to="/sales/orders/new"
-                search={{ channel: "walk_in" }}
-                className="btn btn-outline"
-              >
-                Walk-in sale
-              </Link>
               <Link to="/sales/orders/new" className="btn btn-primary">
                 <Plus aria-hidden className="size-4" /> New order
               </Link>
@@ -236,7 +229,7 @@ function Filters({ search, go }: { search: OrdersSearch; go: (s: OrdersSearch) =
         onChange={(e) => go({ channel: (e.target.value || undefined) as OrdersSearch["channel"] })}
       >
         <option value="">All channels</option>
-        {CHANNELS.map((c) => (
+        {ALL_CHANNELS.map((c) => (
           <option key={c} value={c}>
             {CHANNEL_LABEL[c]}
           </option>

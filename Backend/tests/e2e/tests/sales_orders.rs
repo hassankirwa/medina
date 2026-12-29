@@ -1373,3 +1373,82 @@ async fn an_email_order_keeps_its_provenance_files_and_history(pool: PgPool) {
         .await;
     assert_eq!(s, StatusCode::NOT_FOUND);
 }
+
+/// A customer on cash terms confirms at once: nothing waits for a payment (decided 2026-12-28,
+/// some pay the driver on delivery). A place typed on the order that the customer did not have is saved to the customer.
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_cash_order_confirms_at_once_and_a_new_place_is_saved(pool: PgPool) {
+    let c = Counter::new(pool).await;
+    c.prices().await;
+    c.receive("LOT-1", "2031-06-30", 5).await;
+    // Added the way the order form does: four things, cash terms, no licence.
+    let (s, customer) = c
+        .post(
+            &c.seller,
+            "/api/v1/customers",
+            "customer-cash",
+            json!({
+                "name": "Example Cash Chemist", "customer_type": "pharmacy",
+                "home_branch_id": c.w.main.id, "price_level": "wholesale",
+                "payment_terms": "cash",
+                "contacts": [{"name": "Example Cash Chemist", "purpose": "orders",
+                              "phone": "0711000222", "is_primary": true}],
+                "addresses": [{"label": "Main", "address": "4 Example Lane",
+                               "is_default": true}],
+            }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{customer}");
+    let draft = |place: &str| {
+        json!({"customer_id": id(&customer), "site_id": c.w.main.id, "channel": "phone",
+               "fulfilment": "delivery", "delivery_address": place,
+               "lines": [{"sku_id": c.sku, "unit_code": "box", "quantity": 2}]})
+    };
+
+    // The saved address typed again is that address, not a new one.
+    let (s, same) = c
+        .post(&c.seller, ORDERS, "draft-same", draft("4 example  LANE"))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{same}");
+    assert_eq!(same["delivery"]["label"], "Main");
+
+    let (s, o) = c
+        .post(
+            &c.seller,
+            ORDERS,
+            "draft-new",
+            draft("Gate 4, Example Market"),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{o}");
+    assert_eq!(o["delivery"]["address"], "Gate 4, Example Market");
+    assert_eq!(o["delivery"]["label"], "Address 2");
+    assert_eq!(o["preview"]["credit"], Value::Null, "no credit test");
+    assert_eq!(o["preview"]["exceptions"], json!([]));
+
+    let (s, confirmed) = c.confirm(&c.seller, &o, "confirm", json!({})).await;
+    assert_eq!(s, StatusCode::OK, "{confirmed}");
+    assert_eq!(confirmed["status"], "confirmed");
+    assert_eq!(confirmed["exceptions"], json!([]));
+    assert_eq!(c.reserved().await, 200, "held for the warehouse");
+
+    // The new place is the customer's now, beside the first; the default stays.
+    let saved = c
+        .get(&c.head, &format!("/api/v1/customers/{}", id(&customer)))
+        .await;
+    let places: Vec<(&str, bool)> = saved["addresses"]
+        .as_array()
+        .expect("addresses")
+        .iter()
+        .map(|a| {
+            (
+                a["address"].as_str().expect("address"),
+                a["is_default"].as_bool().expect("default"),
+            )
+        })
+        .collect();
+    assert_eq!(
+        places,
+        [("4 Example Lane", true), ("Gate 4, Example Market", false)]
+    );
+}

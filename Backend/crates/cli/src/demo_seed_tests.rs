@@ -198,6 +198,70 @@ async fn assert_stages(pool: &PgPool) {
     .await
     .expect("audit");
     assert_eq!(by_operator, 0, "every sales and finance step has a person");
+    assert_warehouse_tasks(pool).await;
+}
+
+/// My Tasks lists the same orders the warehouse board holds at each stage: one row per order
+/// to pick, to pack and to send out.
+async fn assert_warehouse_tasks(pool: &PgPool) {
+    use medina_application::ports::tasks::{TaskStore, TaskType};
+    let store = PgDirectory::new(pool.clone());
+    let org = store
+        .find_organization(crate::seed::ORG_CODE)
+        .await
+        .expect("organization")
+        .expect("organization");
+    let tasks = store
+        .waiting_tasks(
+            org.id,
+            &[
+                TaskType::OrderPick,
+                TaskType::OrderPack,
+                TaskType::OrderDispatch,
+            ],
+            None,
+            &Default::default(),
+            &Default::default(),
+        )
+        .await
+        .expect("warehouse tasks");
+    assert!(!tasks.is_empty(), "the seed leaves warehouse work");
+    const OPEN: &str = "o.status IN ('confirmed', 'picking', 'packed', 'dispatched', \
+                        'partly_delivered')";
+    for (task_type, lines) in [
+        (
+            TaskType::OrderPick,
+            "EXISTS (SELECT 1 FROM sales_order_lines l \
+                     WHERE l.order_id = o.id AND l.reserved_quantity > 0) \
+             OR EXISTS (SELECT 1 FROM pick_list_lines pl \
+                        WHERE pl.order_id = o.id AND pl.status = 'pending')",
+        ),
+        (
+            TaskType::OrderPack,
+            "EXISTS (SELECT 1 FROM sales_order_lines l \
+                     WHERE l.order_id = o.id AND l.staged_quantity > 0)",
+        ),
+        (
+            TaskType::OrderDispatch,
+            "EXISTS (SELECT 1 FROM sales_order_lines l \
+                     WHERE l.order_id = o.id AND l.packed_quantity > 0)",
+        ),
+    ] {
+        let listed = tasks.iter().filter(|t| t.task_type == task_type).count() as i64;
+        let held = count(
+            pool,
+            &format!("SELECT count(*) FROM sales_orders o WHERE {OPEN} AND ({lines})"),
+        )
+        .await;
+        assert_eq!(listed, held, "{}", task_type.as_str());
+    }
+    // Packing shuts out whoever picked the order, so the pickers come with the task.
+    assert!(
+        tasks
+            .iter()
+            .filter(|t| t.task_type == TaskType::OrderPack)
+            .all(|t| !t.makers.is_empty())
+    );
 }
 
 #[sqlx::test(migrations = "../../migrations")]

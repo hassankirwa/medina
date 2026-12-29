@@ -19,6 +19,7 @@ All emails end in `@medina.test`. Password for all: `medina-dev-password`
 | `head.main` | Head of Nairobi | Nairobi |
 | `head.a` | Head of Kakamega | Kakamega |
 | `agent.a` | Sales agent | Kakamega |
+| `warehouse.a` | Warehouse operator | Kakamega |
 
 **Branches:** Nairobi is the main warehouse (`MAIN`), Kakamega is Branch A (`BR-A`), Mombasa is Branch B (`BR-B`).
 Eight more branches are listed with no stock or staff yet.
@@ -150,7 +151,7 @@ Needs part A finished: only released stock can move. Stock only goes from Nairob
 | 1 | `head.a` | Inventory → **Transfers** → New | Request a few boxes of your medicine. Submit. | "The branch asks." |
 | 2 | `head.main` | Inventory → **Transfers** | **Approve**. | "Nairobi decides, because it's Nairobi's stock." |
 | 3 | `warehouse` | Inventory → **Transfers** | **Dispatch** the suggested lot. | "Earliest expiry goes first. Now it's in transit." |
-| 4 | `head.a` | Inventory → **Transfers** | **Confirm receipt**. | "Now it's Kakamega's stock." |
+| 4 | `head.a` | Inventory → **Transfers** | **Confirm received**. | "Now it's Kakamega's stock." |
 
 ## D. Selling
 
@@ -162,6 +163,18 @@ Sell the medicine you bought and priced. Working branch: Nairobi.
 | 2 | `warehouse` | **Warehouse** → tick `SO-…` | **Make a pick list**, enter the lot it names, **Confirm pick**. | "The system says which batch to take." |
 | 3 | `head.main` | **Warehouse** → the pick list | **Check packing**, enter the count, **Packed: counts match**. | "The picker never checks their own work." |
 | 4 | `warehouse` | **Dispatch & Delivery** → Ready to dispatch → tick `SO-…` | **Plan the run**, **Dispatch: vehicle left**, then **Record outcome** with who signed. | "We know who received it, and when." |
+
+**Selling at Kakamega, to a new customer:** working branch Kakamega.
+
+| # | User | Find it by | Do | Say |
+| --- | --- | --- | --- | --- |
+| 1 | `agent.a` | Sales → **Sales orders** → New order | **Add new customer**, add a medicine, **Review order**, **Confirm order**. Note the `SO-…`. | "A new customer is added without leaving the order." |
+| 2 | `head.a` | **My Tasks** → `SO-…` | **Approve**. Only appears if the price is below list. | "Sold below list price, so the head decides." |
+| 3 | `warehouse.a` | **My Tasks**, or **Warehouse** → tick `SO-…` | **Make a pick list**, enter the lot it names, **Confirm pick**. | "The system says which batch to take." |
+| 4 | `head.a` | **My Tasks**, or **Warehouse** → the pick list | **Check packing**, enter the count, **Packed: counts match**. | "The picker never checks their own work." |
+| 5 | `warehouse.a` | **Dispatch & Delivery** → Ready to dispatch → tick `SO-…` | **Plan the run**, **Dispatch: vehicle left**, then **Record outcome** with who signed. | "We know who received it, and when." |
+
+Login order: `agent.a` → `head.a` (only for a low price) → `warehouse.a` → `head.a` → `warehouse.a`.
 
 **To show an approval:** as `head.main`, open **My Tasks** → the Westlands order (`SO-00017` on fresh data) → **Approve**.
 Say: "Sold below list price, so the head decides." Your own order skips this, because it's at the normal price.
@@ -202,6 +215,7 @@ Say: "Sold below list price, so the head decides." Your own order skips this, be
 | Branches still called Main and Branch A | Run `demo-seed` again. |
 | Suddenly someone else, or signed out | Two users share one browser: separate them. |
 | Sign-in loops | Use `localhost`, not `127.0.0.1`. |
+| `warehouse.a` can't sign in | Older Keycloak data: add the user with the command in `Backend/docs/runbooks/local-development.md`, then run `dev seed`. |
 | Stuck on Loading… | `docker compose up -d` |
 | "Stock hold has expired", or empty sales and finance screens | Run `demo-seed` again. |
 | No cost, or `NO_COST` on dispatch | Old data: do the clean start before the next demo. |

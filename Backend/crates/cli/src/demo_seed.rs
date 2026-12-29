@@ -1071,6 +1071,7 @@ impl World<'_> {
             source_subject: spec.provenance.and_then(|p| p.subject).map(str::to_owned),
             fulfilment: spec.fulfilment,
             delivery_label: None,
+            delivery_address: None,
             requested_delivery_on: None,
             note: None,
             lines,

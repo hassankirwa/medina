@@ -63,10 +63,25 @@ pub enum TaskType {
     /// A stock count submitted for review (plan `stock-take`), for a holder of
     /// `inventory.count.approve` at its site who neither counted nor submitted it.
     StockCount,
+    /// Work, not a decision: an approved transfer waiting to leave its supplying site, for
+    /// whoever dispatches there. It leaves the list once dispatched.
+    TransferDispatch,
+    /// Work: a confirmed sales order with stock to pick, or a pick list not finished, for the
+    /// pickers of its site. `document_id` is the order.
+    OrderPick,
+    /// Work: a sales order picked and waiting for the packing check, for the site's warehouse
+    /// and its head of branch; not listed to a picker who picked it (G4).
+    OrderPack,
+    /// Work: a packed sales order still at the site, for whoever dispatches there.
+    OrderDispatch,
+    /// Work: a purchase order sent to its supplier and due today or earlier, or with no date,
+    /// for whoever receives at its site. It leaves the list once received, or given a later
+    /// date.
+    DeliveryExpected,
 }
 
 impl TaskType {
-    pub const ALL: [TaskType; 20] = [
+    pub const ALL: [TaskType; 25] = [
         TaskType::PriceChange,
         TaskType::PriceAgreement,
         TaskType::CreditLimit,
@@ -87,6 +102,11 @@ impl TaskType {
         TaskType::WriteOff,
         TaskType::VatRelief,
         TaskType::StockCount,
+        TaskType::TransferDispatch,
+        TaskType::OrderPick,
+        TaskType::OrderPack,
+        TaskType::OrderDispatch,
+        TaskType::DeliveryExpected,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -111,6 +131,11 @@ impl TaskType {
             Self::WriteOff => "write_off",
             Self::VatRelief => "vat_relief",
             Self::StockCount => "stock_count",
+            Self::TransferDispatch => "transfer_dispatch",
+            Self::OrderPick => "order_pick",
+            Self::OrderPack => "order_pack",
+            Self::OrderDispatch => "order_dispatch",
+            Self::DeliveryExpected => "delivery_expected",
         }
     }
 }
@@ -144,6 +169,24 @@ pub enum StakePart {
     },
     /// Why: a credit hold's reason, a broken promise's terms.
     Reason { text: String },
+    /// When a delivery is due, as `2026-12-31`; null when the order has no date.
+    Expected { on: Option<String> },
+    /// How far the warehouse is with an order.
+    Progress { stage: WorkStage },
+}
+
+/// How far the warehouse is with an order's work.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkStage {
+    /// On a pick list that is not finished.
+    PickingStarted,
+    /// The last packing check sent it back to the picker.
+    SentBack,
+    /// Packed and on a delivery run that has not left.
+    OnRun,
+    /// Packed; the customer collects it.
+    Collect,
 }
 
 /// How a decision went (the Done view).

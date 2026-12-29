@@ -53,7 +53,11 @@ export const STATUS_TONE: Record<OrderStatus, string> = {
   cancelled: "bg-danger-50 text-danger",
 };
 
-export const CHANNELS: OrderChannel[] = ["phone", "whatsapp", "email", "walk_in", "other"];
+/** The ways a new order arrives. Medina is not a shop: nobody walks in (walkthrough
+ *  2026-12-19), so `walk_in` is only a label of older orders. */
+export const CHANNELS: OrderChannel[] = ["phone", "whatsapp", "email", "other"];
+/** Every channel an order may carry, for reading and filtering old ones. */
+export const ALL_CHANNELS: OrderChannel[] = [...CHANNELS, "walk_in"];
 export const CHANNEL_LABEL: Record<OrderChannel, string> = {
   phone: "Phone",
   whatsapp: "WhatsApp",
@@ -105,7 +109,7 @@ export function isOrderStatus(v: unknown): v is OrderStatus {
   return typeof v === "string" && (ORDER_STATUSES as string[]).includes(v);
 }
 export function isOrderChannel(v: unknown): v is OrderChannel {
-  return typeof v === "string" && (CHANNELS as string[]).includes(v);
+  return typeof v === "string" && (ALL_CHANNELS as string[]).includes(v);
 }
 
 /** "SO-00042". */
@@ -249,7 +253,9 @@ export interface OrderForm {
   customer: OrderCustomer | null;
   site_id: string;
   fulfilment: Fulfilment;
-  delivery_label: string;
+  /** Where to deliver, as typed: the customer's saved address until changed. A new place is
+   *  saved to the customer when the order is confirmed. Unused when the customer collects. */
+  delivery_address: string;
   requested_delivery_on: string;
   note: string;
   lines: LineForm[];
@@ -282,12 +288,25 @@ export function emptyForm(siteId: string, channel: OrderChannel = "phone"): Orde
     salesperson_id: "",
     customer: null,
     site_id: siteId,
-    fulfilment: channel === "walk_in" ? "collect" : "delivery",
-    delivery_label: "",
+    fulfilment: "delivery",
+    delivery_address: "",
     requested_delivery_on: "",
     note: "",
     lines: [],
   };
+}
+
+/** An address as one line of text: "Moi Avenue, opposite the market, Mombasa". */
+export function placeText(a: { address: string; town?: string | null }): string {
+  return [a.address, a.town].filter(Boolean).join(", ");
+}
+
+/** The saved address a new order starts with: the default one, else the first. */
+export function savedPlace(
+  addresses: Array<{ address: string; town?: string | null; is_default: boolean }>,
+): string {
+  const a = addresses.find((x) => x.is_default) ?? addresses[0];
+  return a ? placeText(a) : "";
 }
 
 /** A saved draft back into the form. */
@@ -302,7 +321,7 @@ export function formFromOrder(o: SalesOrder): OrderForm {
     customer: { id: o.customer_id, code: o.customer_code, name: o.customer_name, status: "active" },
     site_id: o.site.id,
     fulfilment: o.fulfilment,
-    delivery_label: o.delivery?.label ?? "",
+    delivery_address: o.delivery ? placeText(o.delivery) : "",
     requested_delivery_on: o.requested_delivery_on ?? "",
     note: o.note ?? "",
     lines: o.lines.map((l) => {
@@ -349,6 +368,10 @@ export function checkOrder(f: OrderForm, today: string): OrderErrors {
   if (!f.site_id) e.site = "Choose the selling branch.";
   if (f.requested_delivery_on && f.requested_delivery_on < today)
     e.requested = "The delivery date can't be in the past.";
+  if (f.fulfilment === "delivery" && f.customer && !f.delivery_address.trim())
+    e.delivery = "Say where to deliver, or tick Customer will collect.";
+  if (f.delivery_address.trim().length > 300)
+    e.delivery = "Delivery location: 300 characters at most.";
   if (f.lines.length > 200) e.lines = "An order holds up to 200 lines.";
   if (f.customer_po.trim().length > 100) e.provenance = "Customer PO: 100 characters at most.";
   if (f.source_subject.trim().length > 200) e.provenance = "Subject: 200 characters at most.";
@@ -382,7 +405,8 @@ export function orderBody(f: OrderForm, expectedVersion?: number): DraftOrderReq
     customer_id: f.customer?.id ?? "",
     site_id: f.site_id,
     fulfilment: f.fulfilment,
-    delivery_label: f.fulfilment === "delivery" && f.delivery_label ? f.delivery_label : null,
+    delivery_label: null,
+    delivery_address: f.fulfilment === "delivery" ? f.delivery_address.trim() || null : null,
     requested_delivery_on: f.requested_delivery_on || null,
     source_reference: f.source_reference.trim() || null,
     source_subject: f.source_subject.trim() || null,

@@ -116,3 +116,27 @@ test("on a phone the tasks are cards", async ({ page, isMobile }) => {
     .click();
   await expect(page).toHaveURL(/\/procurement\/orders\/[0-9a-f-]+$/);
 });
+
+test("the warehouse operator sees the work waiting and opens it", async ({ page, isMobile }) => {
+  await signInAs(page, "Peter Mwangi");
+  const tile = page.getByRole("link", { name: /My Tasks\W+\d+ waiting/ });
+  await expect(tile).toBeVisible({ timeout: 15_000 });
+  await tile.click();
+  await expect(page).toHaveURL(/\/tasks$/);
+  await expect(tasks(page, isMobile).first()).toBeVisible({ timeout: 15_000 });
+  // Work is done on its own screen: nothing to approve or reject here.
+  await expect(main(page).getByRole("button", { name: "Approve" })).toHaveCount(0);
+  await expect(main(page).getByText("You created this.")).toHaveCount(0);
+  await expectNoHorizontalScroll(page);
+
+  await page.getByRole("combobox", { name: "Type" }).selectOption("order_pick");
+  await expect(page).toHaveURL(/type=order_pick/);
+  const pick = tasks(page, isMobile).first();
+  await expect(pick).toContainText(/SO-\d+/);
+  await expect(pick).toContainText("Order to pick");
+  await pick.getByRole("link", { name: /SO-\d+/ }).click();
+  await expect(page).toHaveURL(/\/warehouse\?/);
+  await expect(page.getByRole("heading", { level: 1, name: /Warehouse/ })).toBeVisible({
+    timeout: 15_000,
+  });
+});

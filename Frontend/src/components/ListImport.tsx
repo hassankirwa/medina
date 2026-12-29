@@ -80,7 +80,7 @@ export function ImportUpload({
           </h2>
           <p className="mt-1 text-sm text-ink-subtle">
             Excel or CSV, up to 5,000 rows. Columns are matched by name; the template lists them.
-            {words.phones !== false && "Separate several phone numbers with “;”."}
+            {words.phones !== false && " Separate several phone numbers with “;”."}
           </p>
         </div>
         <button

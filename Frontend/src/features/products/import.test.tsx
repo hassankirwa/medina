@@ -139,6 +139,12 @@ describe("catalogue import (Products → Import)", () => {
     ).toBeVisible();
     expect(screen.queryByRole("button", { name: "Link suppliers" })).toBeNull();
 
+    // The drafter's own approval approves nothing, so it is still the next step.
+    await userEvent.click(screen.getByRole("button", { name: "Approve drafts" }));
+    expect(await screen.findByText(/Nothing new approved/, {}, { timeout: 5000 })).toBeVisible();
+    expect(screen.getByText(/^Next: a second person approves/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Link suppliers" })).toBeNull();
+
     // A second person approves; they may not keep suppliers.
     signInAs("head", "/products/import");
     await userEvent.click(await screen.findByRole("link", { name: /products\.csv/ }));

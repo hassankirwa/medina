@@ -31,7 +31,9 @@ use crate::context::{IdempotencyKey, Page, Paged};
 use crate::customers::{AddressInput, ContactInput, CustomerInput, customer_fields, probe_of};
 use crate::error::{AppError, AppResult};
 use crate::identity::Principal;
-use crate::list_file::{EXAMPLE_ROW, ListShape, Values, is_example, phones, read_list};
+use crate::list_file::{
+    EXAMPLE_ROW, ListShape, Values, branch_named, is_example, phones, read_list,
+};
 use crate::ports::customer_import::{
     ApplyAction, CustomerImportRow, CustomerImportRun, CustomerImportStore, ImportRowStatus,
     ImportRunSummary, NewImportRun, RowError,
@@ -308,10 +310,11 @@ fn read_row(values: &Values, lookups: &Lookups<'_>) -> ReadRow {
                 .branches
                 .iter()
                 .find(|b| b.code.eq_ignore_ascii_case(raw) || b.name.eq_ignore_ascii_case(raw));
-            if found.is_none() {
-                err("home_branch_code", "no branch has this code");
-            }
-            found
+            found.or_else(|| {
+                branch_named(lookups.branches, raw)
+                    .map_err(|m| err("home_branch_code", &m))
+                    .ok()
+            })
         }
     };
 
@@ -897,7 +900,8 @@ mod tests {
             file.columns
         );
         let mut mombasa = branch("MOMBASA");
-        mombasa.name = "Mombasa".into();
+        // As the practice data names it; the template only says "Mombasa".
+        mombasa.name = "Mombasa (dev)".into();
         let branches = [mombasa.clone()];
         let lookups = Lookups {
             branches: &branches,

@@ -20,7 +20,7 @@ use crate::error::{AppError, AppResult};
 use crate::identity::Principal;
 use crate::identity::members::{AccessInput, new_invitation};
 use crate::list_file::{
-    EXAMPLE_ROW, ListShape, Values, is_example, read_list, unknown_confirmations,
+    EXAMPLE_ROW, ListShape, Values, branch_named, is_example, read_list, unknown_confirmations,
 };
 use crate::ports::customer_import::{ImportRowStatus, ImportRunStatus, RowError};
 use crate::ports::employee_import::{
@@ -111,26 +111,6 @@ fn template() -> AppResult<Vec<u8>> {
     ])
     .map_err(AppError::internal)?;
     w.into_inner().map_err(AppError::internal)
-}
-
-/// A branch by its name; an ending in brackets is not needed ("Kakamega (dev)"). Never by
-/// code: the same code is a different town on different systems.
-fn branch_named<'a>(branches: &'a [Branch], raw: &str) -> Result<&'a Branch, String> {
-    let wanted = squash(raw);
-    let active = || branches.iter().filter(|b| b.active);
-    let found: Vec<&Branch> = active().filter(|b| squash(&b.name) == wanted).collect();
-    let found = if found.is_empty() {
-        active()
-            .filter(|b| squash(b.name.split('(').next().unwrap_or_default()) == wanted)
-            .collect()
-    } else {
-        found
-    };
-    match found.as_slice() {
-        [one] => Ok(one),
-        [] => Err(format!("no branch is called \"{raw}\"")),
-        _ => Err(format!("more than one branch is called \"{raw}\"")),
-    }
 }
 
 struct ReadRow {

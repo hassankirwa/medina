@@ -25,6 +25,17 @@ import { KIND_LABEL, recordCounts, RUN_STATUS_LABEL, STEP_LABEL } from "./import
 import { collectionOf, formatDateTime, formatQty, humanize, reasonLabel } from "./labels";
 import { Facts, Loading, NoAccess, ProductsShell } from "./ProductsShell";
 
+/** Whether a step has run to any effect: a review that left every record out, such as the
+ *  drafter trying to approve their own, has not. */
+function stepDone(steps: ImportStep[], kind: ImportStep["step"]): boolean {
+  return steps.some(
+    (s) =>
+      s.step === kind &&
+      s.status === "done" &&
+      !(s.batch && s.batch.left_out.length > 0 && Object.keys(s.batch.reviewed).length === 0),
+  );
+}
+
 export function ImportRunPage({
   runId,
   existing,
@@ -65,8 +76,7 @@ function RunView({
   reason?: string;
 }) {
   const steps = useImportSteps(run.id);
-  const done = (kind: ImportStep["step"]) =>
-    (steps.data ?? []).some((s) => s.step === kind && s.status === "done");
+  const done = (kind: ImportStep["step"]) => stepDone(steps.data ?? [], kind);
   const stages = [
     { label: "Uploaded", done: true },
     { label: "Read", done: run.status !== "staged" },
@@ -144,8 +154,7 @@ function NextStep({ run, steps }: { run: ImportRun; steps: ImportStep[] }) {
   const idem = useIdempotencyKey();
   const [confirmDraft, setConfirmDraft] = useState(false);
   const queued = steps.find((s) => s.status === "queued");
-  const ran = (kind: ImportStep["step"]) =>
-    steps.some((s) => s.step === kind && s.status === "done");
+  const ran = (kind: ImportStep["step"]) => stepDone(steps, kind);
   const error = parse.error ?? draft.error ?? batch.error;
 
   const runBatch = (step: ImportStep["step"] & ("submit" | "approve" | "link")) =>

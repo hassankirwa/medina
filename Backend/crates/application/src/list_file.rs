@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::error::{AppError, AppResult};
 use crate::ports::customer_import::{ImportColumn, ImportRowStatus};
+use crate::ports::store::Branch;
 use crate::price_import::{MAX_IMPORT_BYTES, format_of, read_cells, squash};
 
 /// Most data rows a file may have.
@@ -148,6 +149,26 @@ pub(crate) fn phones(cell: &str) -> Vec<&str> {
         .map(str::trim)
         .filter(|p| !p.is_empty())
         .collect()
+}
+
+/// A branch by its name; an ending in brackets is not needed ("Kakamega (dev)"). Never by
+/// code: the same code is a different town on different systems.
+pub(crate) fn branch_named<'a>(branches: &'a [Branch], raw: &str) -> Result<&'a Branch, String> {
+    let wanted = squash(raw);
+    let active = || branches.iter().filter(|b| b.active);
+    let found: Vec<&Branch> = active().filter(|b| squash(&b.name) == wanted).collect();
+    let found = if found.is_empty() {
+        active()
+            .filter(|b| squash(b.name.split('(').next().unwrap_or_default()) == wanted)
+            .collect()
+    } else {
+        found
+    };
+    match found.as_slice() {
+        [one] => Ok(one),
+        [] => Err(format!("no branch is called \"{raw}\"")),
+        _ => Err(format!("more than one branch is called \"{raw}\"")),
+    }
 }
 
 #[cfg(test)]

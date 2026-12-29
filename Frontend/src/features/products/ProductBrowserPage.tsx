@@ -73,7 +73,7 @@ export function ProductBrowserPage({ search }: { search: CatalogueSearch }) {
           <div className="flex flex-wrap gap-2">
             {access.importStage && (
               <Link to="/products/import" className="btn btn-outline">
-                <Upload aria-hidden className="size-4" /> Import CSV
+                <Upload aria-hidden className="size-4" /> Import
               </Link>
             )}
             <button

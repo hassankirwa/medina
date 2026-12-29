@@ -28,6 +28,36 @@ test("a new order is delivered to the main warehouse only", async ({ page }) => 
   await expect(page.getByText(/branches are supplied by transfer/)).toBeVisible();
 });
 
+test("an order item is found by typing", async ({ page }) => {
+  await signInAs(page, "Brian Kiptoo", "/procurement/orders/new");
+  await page.getByLabel("Supplier").selectOption({ label: "Synthetic Supplies Ltd (SUP-SYN1)" });
+  const item = page.getByRole("combobox", { name: "Item 1" });
+  await item.fill("zzz");
+  await expect(page.getByText("No supplier you can order from sells “zzz”.")).toBeVisible();
+  await item.fill("amox");
+  await expect(page.getByRole("option", { name: /Amoxicillin/ })).toBeInViewport();
+  await expectNoHorizontalScroll(page);
+  await item.press("Enter");
+  await expect(item).toHaveValue(/Amoxicillin/);
+  await page.getByLabel(/^Quantity/).fill("8");
+  await page.getByRole("button", { name: "Save draft" }).click();
+  await expect(page.getByRole("heading", { name: "PO-00005", level: 1 })).toBeVisible();
+});
+
+test("an item another supplier sells switches the order to them", async ({ page }) => {
+  await signInAs(page, "Brian Kiptoo", "/procurement/orders/new");
+  const supplier = page.getByLabel("Supplier", { exact: true });
+  await supplier.selectOption({ label: "Synthetic Supplies Ltd (SUP-SYN1)" });
+  await page.getByRole("combobox", { name: "Item 1" }).fill("cetirizine");
+  const offer = page.getByRole("option", { name: /Other Medical.*Switch supplier/ });
+  await expect(offer).toBeInViewport();
+  await expectNoHorizontalScroll(page);
+  await offer.click();
+  await expect(page.getByText("Supplier changed to Other Medical (synthetic).")).toBeVisible();
+  await expect(supplier.locator("option:checked")).toHaveText(/Other Medical/);
+  await expect(page.getByRole("combobox", { name: "Item 1" })).toHaveValue(/Cetirizine/);
+});
+
 test("a clerk receives an order into quarantine", async ({ page }) => {
   await signInAs(page, "Peter Mwangi", "/procurement/receipts");
   const expected = page.getByRole("list", { name: "Orders to receive" });

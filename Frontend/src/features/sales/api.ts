@@ -358,17 +358,3 @@ export function useMedicineSearch(f: MedicineFilter) {
     placeholderData: keepPreviousData,
   });
 }
-
-/** The organization's members, for "Received by" and "Salesperson" (needs
- *  `identity.user.read`; otherwise the screens offer the salespeople seen on orders). */
-export function useMembers(enabled: boolean) {
-  return useQuery<Array<{ id: string; name: string }>, ApiError>({
-    queryKey: ["members", "for-orders"],
-    queryFn: async () =>
-      (await call(api.GET("/api/v1/users", { params: { query: { limit: 200 } } }))).items
-        .filter((m) => m.membership_status === "active")
-        .map((m) => ({ id: m.user_id, name: m.display_name })),
-    enabled,
-    staleTime: 5 * 60_000,
-  });
-}

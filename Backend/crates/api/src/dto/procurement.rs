@@ -235,6 +235,20 @@ impl SupplierItemDto {
     }
 }
 
+/// An item and the supplier that sells it.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct SupplierOfferDto {
+    #[schema(example = "SUP-01")]
+    pub supplier_code: String,
+    pub supplier_name: String,
+    pub item: SupplierItemDto,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct SupplierOfferList {
+    pub items: Vec<SupplierOfferDto>,
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct SupplierItemPage {
     pub items: Vec<SupplierItemDto>,

@@ -1,14 +1,14 @@
 //! "Find medicines" on order entry (designs U2–U4): search by brand, ingredient or product code,
-//! narrowed by form, strength and location, available only; matches tagged "Exact brand" and
+//! narrowed by form and strength, available only, at the source warehouse; matches tagged "Exact brand" and
 //! alternatives (same ingredients and strengths) tagged "Alternative" with "Confirm alternative
-//! with customer". Each row shows the pack, the location's stock and this customer's price in
+//! with customer". Each row shows the pack, the warehouse's stock and this customer's price in
 //! the order unit, and adds a quantity to the order (an alternative is chosen first). The chosen
-//! product's details and its stock at every location follow (X2 before it); stock is rechecked
-//! when the order is confirmed.
+//! product's details and what that warehouse has available follow, never a table of every
+//! branch's stock; stock is rechecked when the order is confirmed.
 
 import { Link } from "@tanstack/react-router";
 import clsx from "clsx";
-import { ArrowRight, Info, Minus, Package, Plus, RefreshCw, Search, X } from "lucide-react";
+import { ArrowRight, Info, Minus, Package, Plus, Search, X } from "lucide-react";
 import { useState } from "react";
 import { ErrorNotice } from "../../components/ErrorNotice";
 import { Spinner } from "../../components/Spinner";
@@ -58,15 +58,15 @@ const control =
 export function FindMedicines({
   customerId,
   siteId,
-  locations,
+  siteName,
   selected,
   onSelect,
   onAdd,
 }: {
   customerId: string | null;
-  /** The source warehouse: prices are this site's. */
+  /** The source warehouse: prices and stock are this site's only. */
   siteId: string;
-  locations: Array<{ id: string; name: string }>;
+  siteName?: string;
   selected: PickedProduct | null;
   onSelect: (p: PickedProduct) => void;
   onAdd: (sku: AddedSku, unitCode: string, quantity: number) => void;
@@ -74,13 +74,11 @@ export function FindMedicines({
   const [q, setQ] = useState("");
   const [form, setForm] = useState<DosageForm | "">("");
   const [strength, setStrength] = useState("");
-  const [location, setLocation] = useState<string | null>(null);
   const [availableOnly, setAvailableOnly] = useState(true);
-  const branchId = location ?? siteId;
-  const branchName = locations.find((l) => l.id === branchId)?.name ?? "Location";
+  const branchName = siteName ?? "Location";
   const results = useMedicineSearch({
     q,
-    branchId,
+    branchId: siteId,
     form: form || undefined,
     strength: strength || undefined,
     availableOnly,
@@ -152,20 +150,6 @@ export function FindMedicines({
             {strengths.map((s) => (
               <option key={s} value={s}>
                 {s}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="flex items-center gap-2 text-sm font-medium">
-          Location:
-          <select
-            className={clsx(control, "w-40")}
-            value={branchId}
-            onChange={(e) => setLocation(e.target.value)}
-          >
-            {locations.map((l) => (
-              <option key={l.id} value={l.id}>
-                {l.name}
               </option>
             ))}
           </select>
@@ -258,7 +242,6 @@ export function FindMedicines({
           product={selected}
           customerId={customerId}
           siteId={siteId}
-          locationId={branchId}
           locationName={shortName}
         />
       )}
@@ -426,22 +409,15 @@ export function Stepper({
   );
 }
 
-function since(updatedAt: number): string {
-  const s = Math.floor((Date.now() - updatedAt) / 1000);
-  return s < 60 ? "Updated just now" : `Updated ${Math.floor(s / 60)} min ago`;
-}
-
 function SelectedProduct({
   product: p,
   customerId,
   siteId,
-  locationId,
   locationName,
 }: {
   product: PickedProduct;
   customerId: string | null;
   siteId: string;
-  locationId: string;
   locationName: string;
 }) {
   const stock = useSkuStock(p.skuId);
@@ -452,9 +428,7 @@ function SelectedProduct({
   const unitCode = unit?.unit_code ?? p.hit?.skus.find((s) => s.id === p.skuId)?.base_unit ?? "";
   const baseUnit = p.hit?.skus.find((s) => s.id === p.skuId)?.base_unit ?? "unit";
   const name = p.hit?.display_label ?? p.label;
-  const branches = stock.data?.branches ?? [];
-  const here = branches.find((b) => b.branch_id === locationId);
-  const th = "px-3 py-1.5 font-semibold";
+  const here = stock.data?.branches.find((b) => b.branch_id === siteId);
   return (
     <div className="flex flex-col gap-3 border-t border-line pt-4" data-testid="selected-product">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -488,76 +462,6 @@ function SelectedProduct({
           ))}
         </dl>
       )}
-      <div className="flex flex-wrap items-center gap-3">
-        <h3 className="text-xl font-bold text-ink">Stock availability</h3>
-        {stock.data && (
-          <span className="flex items-center gap-2 text-sm">
-            <span aria-hidden className="size-2.5 rounded-full bg-success" />
-            {since(stock.dataUpdatedAt)}
-          </span>
-        )}
-        <button
-          type="button"
-          aria-label="Refresh stock"
-          className="grid size-9 place-items-center rounded-full text-brand-700 hover:bg-brand-50"
-          onClick={() => void stock.refetch()}
-        >
-          <RefreshCw aria-hidden className={clsx("size-5", stock.isFetching && "animate-spin")} />
-        </button>
-      </div>
-      {stock.isPending ? (
-        <p role="status" className="flex items-center gap-2 text-sm">
-          <Spinner className="size-4" /> Loading stock…
-        </p>
-      ) : stock.error ? (
-        <p className="text-sm text-ink-subtle">Stock isn&apos;t visible to you here.</p>
-      ) : (
-        <div className="inset-card relative overflow-x-auto">
-          <table className="w-full min-w-[28rem] border-collapse text-sm" data-testid="stock-table">
-            <caption className="sr-only">Stock by location, in {unitCode || "units"}</caption>
-            <thead className="bg-brand-50/70 text-left text-ink">
-              <tr>
-                <th scope="col" className={th}>
-                  Location
-                </th>
-                <th scope="col" className={clsx(th, "text-right")}>
-                  On hand
-                </th>
-                <th scope="col" className={clsx(th, "text-right")}>
-                  Reserved
-                </th>
-                <th scope="col" className={clsx(th, "text-right")}>
-                  Available
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-line">
-              {branches.length === 0 ? (
-                <tr>
-                  <td colSpan={4} className="px-3 py-2 text-ink-subtle">
-                    No stock anywhere.
-                  </td>
-                </tr>
-              ) : (
-                branches.map((b) => (
-                  <tr key={b.branch_id}>
-                    <td className="px-3 py-1.5">{b.branch_name}</td>
-                    <td className="px-3 py-1.5 text-right tabular-nums">
-                      {inUnits(b.quantities.on_hand, per)}
-                    </td>
-                    <td className="px-3 py-1.5 text-right tabular-nums">
-                      {inUnits(b.quantities.reserved, per)}
-                    </td>
-                    <td className="px-3 py-1.5 text-right font-bold text-ink tabular-nums">
-                      {inUnits(b.quantities.available_to_promise, per)}
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      )}
       <p
         className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-control bg-brand-50/70 px-4 py-2.5 text-sm"
         data-testid="selected-footer"
@@ -567,10 +471,14 @@ function SelectedProduct({
         <span className="border-l border-line pl-4">
           {locationName} available:{" "}
           <span className="font-semibold text-ink">
-            {unitCount(
-              inUnits(here?.quantities.available_to_promise ?? 0, per),
-              unitCode || baseUnit,
-            )}
+            {stock.isPending
+              ? "checking…"
+              : stock.error
+                ? "not visible to you"
+                : unitCount(
+                    inUnits(here?.quantities.available_to_promise ?? 0, per),
+                    unitCode || baseUnit,
+                  )}
           </span>
         </span>
         <span className="flex items-center gap-1.5 border-l border-line pl-4">

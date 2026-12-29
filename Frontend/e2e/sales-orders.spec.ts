@@ -73,7 +73,7 @@ test("an agent takes a WhatsApp order, sees what confirming will do, and sends i
     .getByRole("radio")
     .check();
   await expect(page.getByTestId("selected-footer")).toContainText("Mombasa available: 1 box");
-  await expect(page.getByTestId("stock-table")).toContainText("Mombasa branch");
+  await expect(page.getByTestId("stock-table")).toHaveCount(0);
 
   const entry = page.getByTestId("order-line");
   await entry.getByRole("button", { name: "Options" }).click();

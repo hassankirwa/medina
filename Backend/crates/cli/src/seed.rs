@@ -1,6 +1,6 @@
 //! Synthetic development data. Users match `deploy/keycloak/medina-realm.json`.
-//! Names are marked "(dev)" and emails use the reserved `.test` domain. Nothing here
-//! describes real Medina branches, staff or stock.
+//! Names are marked "(dev)" and emails use the reserved `.test` domain. The
+//! branches carry the towns of the real ones (BD-18); no staff, stock or prices are real.
 
 use anyhow::Context;
 use medina_application::AppError;
@@ -17,17 +17,19 @@ pub const ORG_CODE: &str = "MEDINA";
 struct SeedBranch {
     code: &'static str,
     name: &'static str,
-    /// The name an older seed gave it; a branch still called this is renamed.
-    old_name: &'static str,
+    /// Names older seeds gave it; a branch still called one of these is renamed.
+    old_names: &'static [&'static str],
     kind: BranchKind,
     locations: &'static [(&'static str, &'static str, LocationType)],
 }
 
+/// `BR-A` and `BR-B` keep their codes (codes never change, and the demo data and tests use
+/// them); the rest have the codes of `deploy/branches/medina.csv`.
 const BRANCHES: &[SeedBranch] = &[
     SeedBranch {
         code: "MAIN",
         name: "Nairobi (dev)",
-        old_name: "Main Warehouse (dev)",
+        old_names: &["Main Warehouse (dev)"],
         kind: BranchKind::MainWarehouse,
         locations: &[
             ("MAIN.WH", "Main warehouse floor", LocationType::Warehouse),
@@ -36,17 +38,75 @@ const BRANCHES: &[SeedBranch] = &[
     },
     SeedBranch {
         code: "BR-A",
-        name: "Kisumu (dev)",
-        old_name: "Branch A (dev)",
+        name: "Kakamega (dev)",
+        old_names: &["Branch A (dev)", "Kisumu (dev)"],
         kind: BranchKind::Branch,
-        locations: &[("BR-A.STORE", "Kisumu store", LocationType::Store)],
+        locations: &[("BR-A.STORE", "Kakamega store", LocationType::Store)],
     },
     SeedBranch {
         code: "BR-B",
         name: "Mombasa (dev)",
-        old_name: "Branch B (dev)",
+        old_names: &["Branch B (dev)"],
         kind: BranchKind::Branch,
         locations: &[("BR-B.STORE", "Mombasa store", LocationType::Store)],
+    },
+    // The other branches have no stock or staff of their own: they show the real number of
+    // sites, and are there to send a first transfer to.
+    SeedBranch {
+        code: "MALINDI",
+        name: "Malindi (dev)",
+        old_names: &[],
+        kind: BranchKind::Branch,
+        locations: &[("MALINDI.STORE", "Malindi store", LocationType::Store)],
+    },
+    SeedBranch {
+        code: "MIGORI",
+        name: "Migori (dev)",
+        old_names: &[],
+        kind: BranchKind::Branch,
+        locations: &[("MIGORI.STORE", "Migori store", LocationType::Store)],
+    },
+    SeedBranch {
+        code: "NAKURU",
+        name: "Nakuru (dev)",
+        old_names: &[],
+        kind: BranchKind::Branch,
+        locations: &[("NAKURU.STORE", "Nakuru store", LocationType::Store)],
+    },
+    SeedBranch {
+        code: "NANDI",
+        name: "Nandi (dev)",
+        old_names: &[],
+        kind: BranchKind::Branch,
+        locations: &[("NANDI.STORE", "Nandi store", LocationType::Store)],
+    },
+    SeedBranch {
+        code: "NAROK",
+        name: "Narok (dev)",
+        old_names: &[],
+        kind: BranchKind::Branch,
+        locations: &[("NAROK.STORE", "Narok store", LocationType::Store)],
+    },
+    SeedBranch {
+        code: "BOMET",
+        name: "Bomet (dev)",
+        old_names: &[],
+        kind: BranchKind::Branch,
+        locations: &[("BOMET.STORE", "Bomet store", LocationType::Store)],
+    },
+    SeedBranch {
+        code: "KERICHO",
+        name: "Kericho (dev)",
+        old_names: &[],
+        kind: BranchKind::Branch,
+        locations: &[("KERICHO.STORE", "Kericho store", LocationType::Store)],
+    },
+    SeedBranch {
+        code: "GARISSA",
+        name: "Garissa (dev)",
+        old_names: &[],
+        kind: BranchKind::Branch,
+        locations: &[("GARISSA.STORE", "Garissa store", LocationType::Store)],
     },
 ];
 
@@ -68,7 +128,7 @@ const USERS: &[(&str, &str, &[&str], &[&str])] = &[
     ),
     (
         "agent.a@medina.test",
-        "Dev Telesales Agent A",
+        "Dev Telesales Agent Kakamega",
         &["telesales_agent"],
         &["BR-A"],
     ),
@@ -87,26 +147,26 @@ const USERS: &[(&str, &str, &[&str], &[&str])] = &[
     // Picks and dispatches Branch A's own sales; `head.a@` checks the packing (four eyes).
     (
         "warehouse.a@medina.test",
-        "Dev Warehouse Operator A",
+        "Dev Warehouse Operator Kakamega",
         &["warehouse_operator"],
         &["BR-A"],
     ),
     (
         "branch.b@medina.test",
-        "Dev Branch B Operator",
+        "Dev Mombasa Operator",
         &["branch_operator"],
         &["BR-B"],
     ),
     ("auditor@medina.test", "Dev Auditor", &["auditor"], &[]),
     (
         "head.a@medina.test",
-        "Dev Head of Branch A",
+        "Dev Head of Kakamega",
         &["branch_manager"],
         &["BR-A"],
     ),
     (
         "head.main@medina.test",
-        "Dev Head of Main",
+        "Dev Head of Nairobi",
         &["branch_manager"],
         &["MAIN"],
     ),
@@ -142,6 +202,37 @@ const USERS: &[(&str, &str, &[&str], &[&str])] = &[
     ),
 ];
 
+/// (email, the name an older seed gave, the name now): the users named after "Branch A",
+/// "Branch B" and "Main" carry the towns their branches have now. A name an administrator
+/// chose is kept, as for branches.
+const RENAMED: &[(&str, &str, &str)] = &[
+    (
+        "agent.a@medina.test",
+        "Dev Telesales Agent A",
+        "Dev Telesales Agent Kakamega",
+    ),
+    (
+        "warehouse.a@medina.test",
+        "Dev Warehouse Operator A",
+        "Dev Warehouse Operator Kakamega",
+    ),
+    (
+        "branch.b@medina.test",
+        "Dev Branch B Operator",
+        "Dev Mombasa Operator",
+    ),
+    (
+        "head.a@medina.test",
+        "Dev Head of Branch A",
+        "Dev Head of Kakamega",
+    ),
+    (
+        "head.main@medina.test",
+        "Dev Head of Main",
+        "Dev Head of Nairobi",
+    ),
+];
+
 fn skip_duplicate<T>(result: Result<T, AppError>) -> anyhow::Result<Option<T>> {
     match result {
         Ok(v) => Ok(Some(v)),
@@ -170,8 +261,8 @@ pub async fn run(store: &PgDirectory, actor: &Actor) -> anyhow::Result<()> {
     let existing: Vec<Branch> = store.list_branches(org.id).await?;
     for b in BRANCHES {
         let branch = match existing.iter().find(|e| e.code == b.code) {
-            // Only the old seeded name: one an administrator chose is kept.
-            Some(found) if found.name == b.old_name => {
+            // Only an old seeded name: one an administrator chose is kept.
+            Some(found) if b.old_names.contains(&found.name.as_str()) => {
                 let changes = BranchChanges {
                     name: Some(b.name.to_owned()),
                     timezone: None,
@@ -220,6 +311,11 @@ pub async fn run(store: &PgDirectory, actor: &Actor) -> anyhow::Result<()> {
             },
             roles.join(", ")
         );
+    }
+    for (email, old, new) in RENAMED {
+        if store.rename_seeded_user(email, old, new).await? {
+            println!("renamed  {email}: {new}");
+        }
     }
     crate::prototype::run(store, &org).await?;
     crate::customers_seed::run(store, &org).await?;

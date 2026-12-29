@@ -5102,6 +5102,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/supplier-items": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Who sells a medicine: matching active items of every supplier that can be ordered from
+     *     (active and not blocked). Requires `procurement.supplier.manage` or `procurement.po.read`.
+     */
+    get: operations["search_supplier_items"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/suppliers": {
     parameters: {
       query?: never;
@@ -14814,6 +14834,16 @@ export interface components {
        * @example box
        */
       unit_code: string;
+    };
+    /** @description An item and the supplier that sells it. */
+    SupplierOfferDto: {
+      item: components["schemas"]["SupplierItemDto"];
+      /** @example SUP-01 */
+      supplier_code: string;
+      supplier_name: string;
+    };
+    SupplierOfferList: {
+      items: components["schemas"]["SupplierOfferDto"][];
     };
     SupplierOpenItemDto: {
       amount: string;
@@ -30253,6 +30283,49 @@ export interface operations {
         };
       };
       /** @description A reason is required */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  search_supplier_items: {
+    parameters: {
+      query?: {
+        /**
+         * @description Typed text: 2-100 characters. Every word must be in the item's name, the supplier's
+         *     own code or the unit; a stock code (`SKU-000023`, or `sku-23`) finds that SKU only.
+         */
+        q?: string;
+        /** @description 1-50, default 10. */
+        limit?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SupplierOfferList"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
       422: {
         headers: {
           [name: string]: unknown;

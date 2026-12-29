@@ -280,10 +280,13 @@ async fn a_branch_sells_at_its_own_price_checked_on_its_branch_cost(pool: PgPool
         .iter()
         .map(|s| (s.branch.id, s.prices[0].price.price))
         .collect();
-    assert_eq!(
-        shown,
-        vec![(w.main, above), (w.branch_a, under), (w.branch_b, above)]
-    );
+    assert_eq!(shown.len(), 11, "every seeded branch");
+    assert_eq!(shown[0], (w.main, above));
+    assert!(shown.contains(&(w.branch_b, above)));
+    for (branch, price) in shown {
+        let expected = if branch == w.branch_a { under } else { above };
+        assert_eq!(price, expected, "only branch A has its own price");
+    }
 
     // The price lists screen: one branch price, under its minimum.
     let list = |q: PriceListQuery, who: Principal| {

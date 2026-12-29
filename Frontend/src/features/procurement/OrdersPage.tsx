@@ -30,6 +30,7 @@ import { useCurrentMe } from "../me/MeContext";
 import { Facts, Loading } from "../products/ProductsShell";
 import { useProcurementAccess } from "./access";
 import {
+  useAllSupplierItems,
   useCreateOrder,
   useDownloadOrderPdf,
   useOrder,
@@ -39,7 +40,6 @@ import {
   useOrderStep,
   useReceipts,
   useSupplier,
-  useSupplierItems,
   useSuppliers,
   useUpdateOrder,
   whatsappRecipients,
@@ -51,6 +51,7 @@ import {
   type OrderRecipient,
   type OrderStatus,
   type OrderStep,
+  type SupplierOffer,
 } from "./api";
 import {
   DOCUMENTED,
@@ -68,6 +69,7 @@ import {
   receiptNumber,
 } from "./labels";
 import { Chip, ProcurementShell } from "./ProcurementShell";
+import { SupplierItemPicker } from "./SupplierItemPicker";
 
 export function OrderStatusBadge({ status }: { status: OrderStatus }) {
   return <Chip tone={ORDER_STATUS_TONE[status]}>{ORDER_STATUS_LABEL[status]}</Chip>;
@@ -326,8 +328,8 @@ function OrderForm({ order }: { order?: Order }) {
       : [blankLine()],
   );
   const suppliers = useSuppliers({ active: true, blocked: false, limit: 200 });
-  const items = useSupplierItems(supplierId || null);
-  const active = items.data?.items.filter((i) => i.active) ?? [];
+  const items = useAllSupplierItems(supplierId || null);
+  const active = items.data?.filter((i) => i.active) ?? [];
   const mutation = order ? update : create;
   const errors = mutation.error instanceof ApiError ? fieldErrors(mutation.error.fields) : {};
 
@@ -383,6 +385,16 @@ function OrderForm({ order }: { order?: Order }) {
     }
   };
 
+  // Switching keeps only the item found: the other items belong to the old supplier.
+  const [switching, setSwitching] = useState<{ offer: SupplierOffer; drops: number } | null>(null);
+  const [switched, setSwitched] = useState("");
+  const switchTo = (o: SupplierOffer) => {
+    setSupplierId(o.item.supplier_id);
+    setLines([{ ...blankLine(), item: o.item.id }]);
+    setSwitching(null);
+    setSwitched(`Supplier changed to ${o.supplier_name}.`);
+  };
+
   const title = order ? `Edit ${orderNumber(order.number)}` : "New purchase order";
   const setLine = (i: number, patch: Partial<LineDraft>) =>
     setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)));
@@ -409,6 +421,7 @@ function OrderForm({ order }: { order?: Order }) {
                 onChange={(v) => {
                   setSupplierId(v);
                   setLines([blankLine()]);
+                  setSwitched("");
                 }}
                 placeholder={suppliers.isPending ? "Loading…" : "Choose a supplier"}
                 options={(suppliers.data?.items ?? []).map((s) => ({
@@ -463,6 +476,9 @@ function OrderForm({ order }: { order?: Order }) {
               Only items set up for this supplier can be ordered. Price is per unit bought, before
               tax.
             </p>
+            <p role="status" className={switched ? "mb-3 text-sm text-success" : "sr-only"}>
+              {switched}
+            </p>
             {!supplierId && <p className="text-ink-subtle">Choose a supplier first.</p>}
             {supplierId && items.isPending && <Loading label="Loading the supplier's items…" />}
             <ErrorNotice error={items.error} />
@@ -480,15 +496,20 @@ function OrderForm({ order }: { order?: Order }) {
                       key={i}
                       className="grid gap-3 rounded-control border border-line bg-white/70 p-3 sm:grid-cols-[1fr_8rem_9rem_auto] sm:items-end"
                     >
-                      <SelectField
+                      <SupplierItemPicker
                         label={`Item ${i + 1}`}
+                        items={active}
                         value={l.item}
                         onChange={(v) => setLine(i, { item: v })}
-                        placeholder="Choose…"
-                        options={active.map((x) => ({
-                          value: x.id,
-                          label: `${x.sku_label} · ${x.unit_code}`,
-                        }))}
+                        onSwitch={
+                          order
+                            ? undefined
+                            : (o) => {
+                                const drops = lines.filter((x) => x.item).length;
+                                if (drops === 0) switchTo(o);
+                                else setSwitching({ offer: o, drops });
+                              }
+                        }
                         error={errors[`lines[${i}].sku_id`] ?? errors[`lines[${i}].unit_code`]}
                       />
                       <TextField
@@ -531,6 +552,31 @@ function OrderForm({ order }: { order?: Order }) {
             {errors.lines && <p className="mt-2 text-sm text-danger">{errors.lines}</p>}
           </section>
 
+          {switching && (
+            <Dialog
+              open
+              onOpenChange={(o) => !o && setSwitching(null)}
+              title={`Switch to ${switching.offer.supplier_name}?`}
+              description={`An order goes to one supplier, so ${switching.drops === 1 ? "the item" : `the ${switching.drops} items`} already chosen will be removed.`}
+            >
+              <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                <button
+                  type="button"
+                  className="btn btn-outline"
+                  onClick={() => setSwitching(null)}
+                >
+                  Keep this supplier
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => switchTo(switching.offer)}
+                >
+                  Switch supplier
+                </button>
+              </div>
+            </Dialog>
+          )}
           <ErrorNotice error={mutation.error} />
           <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
             <Link

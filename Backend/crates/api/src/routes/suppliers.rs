@@ -16,7 +16,7 @@ use uuid::Uuid;
 use crate::bootstrap::AppState;
 use crate::dto::procurement::{
     SupplierDto, SupplierItemDto, SupplierItemPage, SupplierItemPatch, SupplierItemRequest,
-    SupplierPage, SupplierPatch, SupplierRequest,
+    SupplierOfferDto, SupplierOfferList, SupplierPage, SupplierPatch, SupplierRequest,
 };
 use crate::errors::{ApiError, ErrorBody, RequestContext};
 use crate::extract::{ApiJson, ApiPath, ApiQuery, Auth, idempotency_key};
@@ -203,6 +203,50 @@ pub async fn list_items(
             .map(|i| SupplierItemDto::named(i, &names))
             .collect(),
         next_cursor: result.next_cursor,
+    }))
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct OfferQuery {
+    /// Typed text: 2-100 characters. Every word must be in the item's name, the supplier's
+    /// own code or the unit; a stock code (`SKU-000023`, or `sku-23`) finds that SKU only.
+    pub q: Option<String>,
+    /// 1-50, default 10.
+    pub limit: Option<u32>,
+}
+
+/// Who sells a medicine: matching active items of every supplier that can be ordered from
+/// (active and not blocked). Requires `procurement.supplier.manage` or `procurement.po.read`.
+#[utoipa::path(get, path = "/api/v1/supplier-items", operation_id = "search_supplier_items", tag = "procurement", security(("bearer" = [])),
+    params(OfferQuery),
+    responses(
+        (status = 200, body = SupplierOfferList),
+        (status = 403, body = ErrorBody),
+        (status = 422, body = ErrorBody),
+    ))]
+pub async fn search_items(
+    State(state): State<AppState>,
+    ctx: RequestContext,
+    Auth(p): Auth,
+    ApiQuery(q): ApiQuery<OfferQuery>,
+) -> Result<Json<SupplierOfferList>, ApiError> {
+    let offers = procurement::search_offers(&state.directory, &p, q.q.as_deref(), q.limit)
+        .await
+        .map_err(|e| ctx.err(e))?;
+    let items: Vec<SupplierItem> = offers.iter().map(|o| o.item.clone()).collect();
+    let names = names::for_supplier_items(&state.directory, &p, &items)
+        .await
+        .map_err(|e| ctx.err(e))?;
+    Ok(Json(SupplierOfferList {
+        items: offers
+            .into_iter()
+            .map(|o| SupplierOfferDto {
+                supplier_code: o.supplier_code,
+                supplier_name: o.supplier_name,
+                item: SupplierItemDto::named(o.item, &names),
+            })
+            .collect(),
     }))
 }
 

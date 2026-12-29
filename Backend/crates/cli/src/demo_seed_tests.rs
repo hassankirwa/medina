@@ -244,12 +244,20 @@ async fn seed_renames_only_branches_with_their_old_seeded_name(pool: PgPool) {
         "UPDATE branches SET name = CASE code
              WHEN 'MAIN' THEN 'Main Warehouse (dev)'
              WHEN 'BR-A' THEN 'Branch A (dev)'
-             ELSE 'Coast (chosen)' END",
+             WHEN 'BR-B' THEN 'Coast (chosen)'
+             WHEN 'NAROK' THEN 'Mara (chosen)'
+             ELSE name END",
     )
     .execute(&pool)
     .await
     .expect("old names");
     crate::seed::run(&store, &operator).await.expect("again");
+    // The name BR-A had for a few days, between the two seeds.
+    sqlx::query("UPDATE branches SET name = 'Kisumu (dev)' WHERE code = 'BR-A'")
+        .execute(&pool)
+        .await
+        .expect("second old name");
+    crate::seed::run(&store, &operator).await.expect("third");
     let names: Vec<(String, String)> =
         sqlx::query_as("SELECT code::text, name::text FROM branches ORDER BY code")
             .fetch_all(&pool)
@@ -259,9 +267,17 @@ async fn seed_renames_only_branches_with_their_old_seeded_name(pool: PgPool) {
     assert_eq!(
         names,
         [
-            ("BR-A", "Kisumu (dev)"),
+            ("BOMET", "Bomet (dev)"),
+            ("BR-A", "Kakamega (dev)"),
             ("BR-B", "Coast (chosen)"),
-            ("MAIN", "Nairobi (dev)")
+            ("GARISSA", "Garissa (dev)"),
+            ("KERICHO", "Kericho (dev)"),
+            ("MAIN", "Nairobi (dev)"),
+            ("MALINDI", "Malindi (dev)"),
+            ("MIGORI", "Migori (dev)"),
+            ("NAKURU", "Nakuru (dev)"),
+            ("NANDI", "Nandi (dev)"),
+            ("NAROK", "Mara (chosen)")
         ]
     );
 }

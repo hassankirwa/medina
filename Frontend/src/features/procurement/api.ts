@@ -3,6 +3,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, call, type ApiError, type Schemas } from "../../api/client";
 import { fileNameOf, saveFile } from "../products/pricingApi";
+import { searchable } from "../products/api";
 import { orderNumber } from "./labels";
 
 export type Supplier = Schemas["SupplierDto"];
@@ -11,6 +12,7 @@ export type SupplierBody = Schemas["SupplierRequest"];
 export type SupplierPatch = Schemas["SupplierPatch"];
 export type Contact = Schemas["ContactDto"];
 export type SupplierItem = Schemas["SupplierItemDto"];
+export type SupplierOffer = Schemas["SupplierOfferDto"];
 export type SupplierItemPage = Schemas["SupplierItemPage"];
 export type SupplierItemBody = Schemas["SupplierItemRequest"];
 export type SupplierItemPatch = Schemas["SupplierItemPatch"];
@@ -116,6 +118,39 @@ export function useSupplierItems(supplierId: string | null | undefined, after?: 
         }),
       ),
     enabled: !!supplierId,
+  });
+}
+
+/** Every item of a supplier, page after page: an order can be for any of them. */
+export function useAllSupplierItems(supplierId: string | null | undefined) {
+  return useQuery<SupplierItem[], ApiError>({
+    queryKey: [...procurementKey, "supplier-items", supplierId, "all"],
+    queryFn: async () => {
+      const items: SupplierItem[] = [];
+      let after: string | undefined;
+      do {
+        const page: SupplierItemPage = await call(
+          api.GET("/api/v1/suppliers/{supplier_id}/items", {
+            params: { path: { supplier_id: supplierId as string }, query: { limit: 200, after } },
+          }),
+        );
+        items.push(...page.items);
+        after = page.next_cursor ?? undefined;
+      } while (after);
+      return items;
+    },
+    enabled: !!supplierId,
+  });
+}
+
+/** Who sells what is typed, among every supplier that can be ordered from. */
+export function useSupplierOffers(text: string, enabled: boolean) {
+  const q = text.trim();
+  return useQuery<SupplierOffer[], ApiError>({
+    queryKey: [...procurementKey, "supplier-offers", q],
+    queryFn: async () =>
+      (await call(api.GET("/api/v1/supplier-items", { params: { query: { q } } }))).items,
+    enabled: enabled && q.length <= 100 && searchable(q),
   });
 }
 

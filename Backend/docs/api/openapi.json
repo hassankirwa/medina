@@ -22775,6 +22775,71 @@
         ]
       }
     },
+    "/api/v1/supplier-items": {
+      "get": {
+        "tags": [
+          "procurement"
+        ],
+        "summary": "Who sells a medicine: matching active items of every supplier that can be ordered from\n(active and not blocked). Requires `procurement.supplier.manage` or `procurement.po.read`.",
+        "operationId": "search_supplier_items",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Typed text: 2-100 characters. Every word must be in the item's name, the supplier's\nown code or the unit; a stock code (`SKU-000023`, or `sku-23`) finds that SKU only.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1-50, default 10.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupplierOfferList"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/suppliers": {
       "get": {
         "tags": [
@@ -49971,6 +50036,41 @@
           }
         },
         "additionalProperties": false
+      },
+      "SupplierOfferDto": {
+        "type": "object",
+        "description": "An item and the supplier that sells it.",
+        "required": [
+          "supplier_code",
+          "supplier_name",
+          "item"
+        ],
+        "properties": {
+          "item": {
+            "$ref": "#/components/schemas/SupplierItemDto"
+          },
+          "supplier_code": {
+            "type": "string",
+            "example": "SUP-01"
+          },
+          "supplier_name": {
+            "type": "string"
+          }
+        }
+      },
+      "SupplierOfferList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SupplierOfferDto"
+            }
+          }
+        }
       },
       "SupplierOpenItemDto": {
         "type": "object",

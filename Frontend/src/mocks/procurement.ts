@@ -183,6 +183,19 @@ function seed(): Store {
     WAREHOUSE,
   );
   postReceipt(r, WAREHOUSE);
+  // Sells what the first supplier does not, to switch an order to.
+  const s3 = sup("SUP-SYN3", "Other Medical (synthetic)");
+  const second: Item = {
+    ...item,
+    id: nextId(),
+    supplier_id: s3.id,
+    sku_id: nextId(),
+    sku_label: "Cetirizine (synthetic) 10 mg tablet, box",
+    stock_code: "SKU-000901",
+    unit_code: "box",
+    supplier_item_code: "OM-2",
+  };
+  s.items.set(second.id, second);
   return s;
 }
 
@@ -804,6 +817,32 @@ export const procurementHandlers = [
     if (!me || !readable(me)) return err(403, "FORBIDDEN", "You can't see suppliers.");
     const list = [...db.items.values()].filter((i) => i.supplier_id === params.id);
     return HttpResponse.json(page(list, new URL(request.url)));
+  }),
+
+  // Who sells it: simpler than the server's matching, same fields.
+  http.get("*/api/v1/supplier-items", ({ request }) => {
+    const me = who(request);
+    if (!me || !readable(me)) return err(403, "FORBIDDEN", "You can't see suppliers.");
+    const words = (new URL(request.url).searchParams.get("q") ?? "")
+      .toLowerCase()
+      .split(/\s+/)
+      .filter(Boolean);
+    const items = [...db.items.values()].flatMap((item) => {
+      const s = db.suppliers.get(item.supplier_id);
+      const text = [item.sku_label, item.supplier_item_code, item.unit_code]
+        .join(" ")
+        .toLowerCase();
+      const hit = words.every((w) => {
+        const code = /^sku-?(\d+)$/.exec(w)?.[1];
+        return code
+          ? Number(code) === Number(item.stock_code.replace(/\D/g, ""))
+          : text.includes(w);
+      });
+      return s?.can_order && item.active && hit
+        ? [{ supplier_code: s.code, supplier_name: s.name, item }]
+        : [];
+    });
+    return HttpResponse.json({ items: items.slice(0, 10) });
   }),
 
   http.post("*/api/v1/suppliers/:id/items", async ({ request, params }) => {

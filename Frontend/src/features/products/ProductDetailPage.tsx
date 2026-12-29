@@ -275,7 +275,7 @@ function Header({
             search={{ sku: skus[0]!.id }}
             className="btn btn-outline"
           >
-            <Truck aria-hidden className="size-4" /> Transfer to branch
+            <Truck aria-hidden className="size-4" /> Request stock from main
           </Link>
         )}
         <ChangePrice product={p} skus={skus} />

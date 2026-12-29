@@ -67,6 +67,26 @@ impl PgDirectory {
     pub fn new(pool: PgPool) -> Self {
         Self { pool }
     }
+
+    /// Dev seed only: gives the user with `email` the display name `new` if it still has
+    /// the seeded name `old`. No use case renames a user. True when the name changed.
+    pub async fn rename_seeded_user(
+        &self,
+        email: &str,
+        old: &str,
+        new: &str,
+    ) -> Result<bool, sqlx::Error> {
+        let done = sqlx::query(
+            "UPDATE users SET display_name = $1, version = version + 1, updated_at = now()
+             WHERE email = $2 AND display_name = $3",
+        )
+        .bind(new)
+        .bind(email)
+        .bind(old)
+        .execute(&self.pool)
+        .await?;
+        Ok(done.rows_affected() > 0)
+    }
 }
 
 /// Lazily connecting pool: the API can start and report not-ready while the database is down.

@@ -49,13 +49,32 @@ fn table_head(p: &mut Page, brand: &Brand, y: i16) {
     p.ink_black();
 }
 
-fn row(p: &mut Page, brand: &Brand, y: i16, l: &DocumentLine) {
+/// A long item name goes onto a second line, 10 points under the first.
+const ITEM_LINE: i16 = 10;
+
+/// The item's name in the Item column: one line, or two when it is long (the second cut
+/// with "…" if it still does not fit).
+fn item_lines(l: &DocumentLine) -> Vec<String> {
+    wrap(&l.sku_label, 9, CODE - ITEM - 8, 2)
+        .into_iter()
+        .map(|line| fit(&line, 9, CODE - ITEM - 8))
+        .collect()
+}
+
+/// Draws the line with its baseline at `y`; returns the row's height.
+fn row(p: &mut Page, brand: &Brand, y: i16, l: &DocumentLine) -> i16 {
+    let item = item_lines(l);
+    let extra = if item.len() > 1 { ITEM_LINE } else { 0 };
     // Every other row on a light tint, from the second.
     if l.line_no % 2 == 0 {
-        brand.stripe_row(p, y, ROW);
+        brand.stripe_row(p, y - extra, ROW + extra);
     }
     p.text(REGULAR, 9, NO, y, &l.line_no.to_string());
-    p.text(REGULAR, 9, ITEM, y, &fit(&l.sku_label, 9, CODE - ITEM - 8));
+    let mut item_y = y;
+    for line in &item {
+        p.text(REGULAR, 9, ITEM, item_y, line);
+        item_y -= ITEM_LINE;
+    }
     if let Some(code) = &l.supplier_item_code {
         p.text(REGULAR, 9, CODE, y, &fit(code, 9, UNIT - CODE - 8));
     }
@@ -65,6 +84,7 @@ fn row(p: &mut Page, brand: &Brand, y: i16, l: &DocumentLine) {
     p.right(REGULAR, 9, PRICE, y, &price);
     let total = l.line_total.map_or_else(|| NO_PRICE.to_owned(), money);
     p.right(REGULAR, 9, RIGHT, y, &total);
+    ROW + extra
 }
 
 /// Up to `lines` in a block at `x`, the first bold; returns the y below it.
@@ -179,9 +199,16 @@ pub fn render(doc: &PurchaseOrderDocument) -> Vec<u8> {
 
     table_head(p, &brand, y);
     y -= ROW + 2;
-    let mut left_on_page = ROWS_FIRST;
+    // Room on the page, in points: a two-line row takes more of it than a one-line row.
+    let rows = |n: usize| i16::try_from(n).unwrap_or(i16::MAX).saturating_mul(ROW);
+    let mut left_on_page = rows(ROWS_FIRST);
     for l in &doc.lines {
-        if left_on_page == 0 {
+        let needed = if item_lines(l).len() > 1 {
+            ROW + ITEM_LINE
+        } else {
+            ROW
+        };
+        if left_on_page < needed {
             pages.push(Page::new());
             y = continued_top;
             let p = pages.last_mut().expect("a new page");
@@ -189,11 +216,11 @@ pub fn render(doc: &PurchaseOrderDocument) -> Vec<u8> {
             y -= 26;
             table_head(p, &brand, y);
             y -= ROW + 2;
-            left_on_page = ROWS_MORE;
+            left_on_page = rows(ROWS_MORE);
         }
-        row(pages.last_mut().expect("a page"), &brand, y, l);
-        y -= ROW;
-        left_on_page -= 1;
+        let height = row(pages.last_mut().expect("a page"), &brand, y, l);
+        y -= height;
+        left_on_page -= height;
     }
 
     // The total, notes and approval, together on one page.
@@ -507,6 +534,31 @@ mod tests {
         // Cut at a space, never with an ellipsis: the band once, Deliver to once.
         assert_eq!(t.matches("Kenya) Tj").count(), 2, "{t}");
         assert!(!t.contains("<85> Tj"), "nothing cut short");
+    }
+
+    #[test]
+    fn a_long_item_name_takes_a_second_line() {
+        let mut doc = sample(60, true);
+        let name = "Paracetamol 500 mg film-coated tablets, blister pack of one hundred (dev)";
+        doc.lines[0].sku_label = name.into();
+        let t = text(&render(&doc));
+        // Whole, over two lines, cut at a space.
+        assert!(!t.contains(&format!("({name}) Tj")));
+        assert!(t.contains("(Paracetamol 500 mg film-coated"), "{t}");
+        assert!(
+            t.contains("hundred \\(dev\\)) Tj") || t.contains("hundred (dev)) Tj"),
+            "{t}"
+        );
+        assert!(!t.contains("<85> Tj"), "nothing cut short");
+        // The taller row still leaves the 60 lines on two pages.
+        assert!(t.contains("(Page 2 of 2)"));
+
+        // Twenty-six two-line rows no longer fit the first page.
+        let mut doc = sample(26, true);
+        for l in &mut doc.lines {
+            l.sku_label = name.into();
+        }
+        assert!(text(&render(&doc)).contains("(Page 2 of 2)"));
     }
 
     #[test]

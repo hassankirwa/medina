@@ -17,10 +17,11 @@ All emails end in `@medina.test`. Password for all: `medina-dev-password`
 | `supervisor` | Sales supervisor | Nairobi |
 | `warehouse` | Warehouse operator | Nairobi |
 | `head.main` | Head of Nairobi | Nairobi |
-| `head.a` | Head of Kisumu | Kisumu |
-| `agent.a` | Sales agent | Kisumu |
+| `head.a` | Head of Kakamega | Kakamega |
+| `agent.a` | Sales agent | Kakamega |
 
-**Branches:** Nairobi is the main warehouse (`MAIN`), Kisumu is Branch A (`BR-A`), Mombasa is Branch B (`BR-B`).
+**Branches:** Nairobi is the main warehouse (`MAIN`), Kakamega is Branch A (`BR-A`), Mombasa is Branch B (`BR-B`).
+Eight more branches are listed with no stock or staff yet.
 
 ## The whole demo
 
@@ -35,12 +36,12 @@ All emails end in `@medina.test`. Password for all: `medina-dev-password`
 
 **B. Pricing**
 
-> **Finance** proposes a selling price → **Director** approves → **Kisumu agent** sees the price, not the cost
+> **Finance** proposes a selling price → **Director** approves → **Kakamega agent** sees the price, not the cost
 
 **C. Transfer (optional)**
 
-> **Head of Kisumu** requests stock *from* Nairobi *to* Kisumu
-> → **Head of Nairobi** approves → **Warehouse** dispatches → **Head of Kisumu** receives
+> **Head of Kakamega** requests stock *from* Nairobi *to* Kakamega
+> → **Head of Nairobi** approves → **Warehouse** dispatches → **Head of Kakamega** receives
 
 **D. Selling**
 
@@ -120,7 +121,7 @@ docker compose run --rm cli medina dev demo-seed
 
 | # | User | Find it by | Do | Say |
 | --- | --- | --- | --- | --- |
-| 1 | `buyer` | Procurement → **New order** | Pick a supplier, medicine, quantity and price. Submit. Note the `PO-…` and `SKU-…`. | "Only the main warehouse buys; branches are supplied from it." |
+| 1 | `buyer` | Procurement → **New order** | Pick a supplier. In **Item**, type part of the medicine's name and pick it (**Switch supplier** if another one sells it). Enter quantity and price. Submit. Note the `PO-…` and `SKU-…`. | "Only the main warehouse buys; branches are supplied from it." |
 | 2 | `buyer` | Same page | Point at the disabled **Approve**. | "I can't approve my own order." |
 | 3 | `director` | `PO-…` | Show **Return for changes**, then **Approve**. | "Sending it back needs a reason." |
 | 4 | `buyer` | `PO-…` | Show **View document**, send it with **Email**, then **Record as sent**. | "The supplier gets a proper PDF. Now we wait for the delivery." |
@@ -149,7 +150,7 @@ Needs part A finished: only released stock can move. Stock only goes from Nairob
 | 1 | `head.a` | Inventory → **Transfers** → New | Request a few boxes of your medicine. Submit. | "The branch asks." |
 | 2 | `head.main` | Inventory → **Transfers** | **Approve**. | "Nairobi decides, because it's Nairobi's stock." |
 | 3 | `warehouse` | Inventory → **Transfers** | **Dispatch** the suggested lot. | "Earliest expiry goes first. Now it's in transit." |
-| 4 | `head.a` | Inventory → **Transfers** | **Confirm receipt**. | "Now it's Kisumu's stock." |
+| 4 | `head.a` | Inventory → **Transfers** | **Confirm receipt**. | "Now it's Kakamega's stock." |
 
 ## D. Selling
 

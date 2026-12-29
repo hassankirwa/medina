@@ -388,14 +388,7 @@ function OrderTable({ items, rights }: { items: SalesOrderSummary[]; rights: Rig
               <td className="px-3 py-3">
                 <ChannelChip channel={o.channel} />
               </td>
-              <td className="px-3 py-3">
-                {o.salesperson_name ?? o.created_by_name}
-                {o.salesperson_name && o.salesperson_name !== o.created_by_name && (
-                  <span className="block text-xs text-ink-subtle">
-                    Entered by {o.created_by_name}
-                  </span>
-                )}
-              </td>
+              <td className="px-3 py-3">{o.salesperson_name ?? o.created_by_name}</td>
               <td className="px-3 py-3 text-right tabular-nums">{o.line_count}</td>
               <td className="px-3 py-3 text-right font-semibold whitespace-nowrap text-ink tabular-nums">
                 {amount(o.total)}

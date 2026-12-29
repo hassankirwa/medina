@@ -1,6 +1,6 @@
 //! What "Add new customer" on the order form asks and sends (see NewCustomerBox): four things
-//! typed, turned into the whole customer record the API wants. The customer pays first (cash
-//! terms), belongs to the order's branch and needs no licence to be sold to.
+//! typed, turned into the whole customer record the API wants. The customer is on cash
+//! terms, belongs to the order's branch and needs no licence to be sold to.
 
 import type { CustomerRequest, CustomerType } from "../customers/api";
 import { normalizePhone, PHONE_MESSAGE } from "../customers/customerForm";
@@ -45,7 +45,7 @@ export function newCustomerRequest(
     home_branch_id: branchId,
     // A retail outlet buys at retail prices; the others at wholesale. Finance can change it.
     price_level: f.customer_type === "retail_outlet" ? "retail" : "wholesale",
-    // Pays first until finance gives credit.
+    // Cash terms until finance gives credit.
     payment_terms: "cash",
     document_style: "branded",
     notes: null,

@@ -8319,10 +8319,7 @@ export interface components {
       unit_name: string;
     };
     DecisionRequest: {
-      /**
-       * @description Required to reject, and to approve a credit, licence or payment exception (for a
-       *     payment: the payment reference).
-       */
+      /** @description Required to reject, and to approve a credit or licence exception. */
       comment?: string | null;
       decision: components["schemas"]["ExceptionDecisionDto"];
       /** Format: int32 */
@@ -8879,7 +8876,7 @@ export interface components {
      * @description Why an order waits for a second person.
      * @enum {string}
      */
-    ExceptionKindDto: "price" | "credit" | "licence" | "payment";
+    ExceptionKindDto: "price" | "credit" | "licence";
     /** @enum {string} */
     ExceptionStatusDto: "pending" | "approved" | "rejected" | "void";
     ExemptCustomerDto: {

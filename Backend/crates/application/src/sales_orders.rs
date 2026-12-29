@@ -98,8 +98,6 @@ const READ: [Permission; 4] = [
 /// Whether the principal reads orders sold from `site`.
 pub fn reads_at(principal: &Principal, site: BranchId) -> bool {
     principal.access.has(Permission::CustomersCreditApprove)
-        // Finance confirms pay-first orders are paid, at every site.
-        || principal.access.has(Permission::FinanceManage)
         || READ.iter().any(|p| principal.require_at(*p, site).is_ok())
 }
 
@@ -167,7 +165,7 @@ pub struct Assessment {
     pub credit: Option<CreditAssessment>,
     pub customer_status: CustomerStatus,
     pub licence_status: LicenceStatus,
-    /// Exceptions confirmation would raise, in order: prices, credit, licence, payment.
+    /// Exceptions confirmation would raise, in order: prices, credit, licence.
     pub exceptions: Vec<ExceptionKind>,
     /// Codes that stop confirmation outright: `NO_PRICE`, `NOT_GENERAL_SALE`,
     /// `CUSTOMER_ON_HOLD`, `CUSTOMER_BLOCKED`.
@@ -349,10 +347,6 @@ async fn assess<S: OrderStores>(
     {
         exceptions.push(ExceptionKind::Licence);
     }
-    // A pay-first customer: finance confirms the money is in before the order goes out.
-    if customer.payment_terms == PaymentTerms::Cash {
-        exceptions.push(ExceptionKind::Payment);
-    }
     match customer.status {
         CustomerStatus::OnHold => blockers.push("CUSTOMER_ON_HOLD"),
         CustomerStatus::Blocked => blockers.push("CUSTOMER_BLOCKED"),
@@ -446,7 +440,6 @@ pub fn may_decide_kind(principal: &Principal, kind: ExceptionKind, site: BranchI
         ExceptionKind::Licence => principal
             .require_at(Permission::OrderApproveException, site)
             .is_ok(),
-        ExceptionKind::Payment => principal.access.has(Permission::FinanceManage),
     }
 }
 
@@ -1173,25 +1166,6 @@ pub async fn confirm<S: OrderStores>(
             }),
         });
     }
-    if a.exceptions.contains(&ExceptionKind::Payment) {
-        let due = a.total + a.vat;
-        exceptions.push(NewException {
-            kind: ExceptionKind::Payment,
-            line_no: None,
-            reason: format!(
-                "{} pays first: finance confirms KES {due} is paid in full before the order goes out",
-                customer.name
-            )
-            .chars()
-            .take(500)
-            .collect(),
-            detail: json!({
-                "amount_due": due.to_string(),
-                "total": a.total.to_string(),
-                "vat": a.vat.to_string(),
-            }),
-        });
-    }
     let credit = match &a.credit {
         None => None,
         Some(c) => Some(CreditCheck {
@@ -1249,7 +1223,6 @@ pub async fn decide<S: OrderStores>(
             ExceptionKind::Price => "deciding a price exception needs pricing.override at the selling site".into(),
             ExceptionKind::Credit => "a credit exception is decided by the head of the selling branch (sales.order.approve_exception) or the director (customers.credit.approve)".into(),
             ExceptionKind::Licence => "an expired licence is overridden by the head of the selling branch (sales.order.approve_exception)".into(),
-            ExceptionKind::Payment => "finance confirms a pay-first order is paid (finance.manage)".into(),
         }));
     }
     if o.is_maker(principal.user_id) {
@@ -1260,19 +1233,10 @@ pub async fn decide<S: OrderStores>(
     let needs_comment = input.decision == ExceptionDecision::Reject
         || matches!(
             exception.kind,
-            ExceptionKind::Credit | ExceptionKind::Licence | ExceptionKind::Payment
+            ExceptionKind::Credit | ExceptionKind::Licence
         );
     if needs_comment && comment.is_none() {
-        return Err(AppError::field(
-            "comment",
-            if exception.kind == ExceptionKind::Payment
-                && input.decision == ExceptionDecision::Approve
-            {
-                "give the payment reference (the M-Pesa code, cheque or bank reference)"
-            } else {
-                "say why"
-            },
-        ));
+        return Err(AppError::field("comment", "say why"));
     }
     if input.decision == ExceptionDecision::Approve {
         let customer = get_customer(store, principal, o.customer_id).await?;

@@ -1135,42 +1135,6 @@ impl World<'_> {
             // have rejected it back to a draft since), so read it as it is now.
             view = sales_orders::get(self.store, seller, id).await?;
         }
-        // A pay-first customer (cash terms): finance confirms the money is in, with the
-        // payment reference, before the order goes on. Orders the demo leaves waiting for
-        // another approval stay waiting.
-        if view.order.status == OrderStatus::AwaitingApproval
-            && !view.hold_expired
-            && !matches!(spec.stage, Stage::Awaiting | Stage::Cancelled)
-        {
-            use medina_application::ports::sales_orders::ExceptionDecisionInput;
-            use medina_domain::sales::orders::{ExceptionDecision, ExceptionKind, ExceptionStatus};
-            let pending: Vec<_> = view
-                .order
-                .exceptions
-                .iter()
-                .filter(|e| e.status == ExceptionStatus::Pending)
-                .collect();
-            if !pending.is_empty() && pending.iter().all(|e| e.kind == ExceptionKind::Payment) {
-                for (i, e) in pending.iter().enumerate() {
-                    let current = sales_orders::get(self.store, &self.finance, id).await?;
-                    sales_orders::decide(
-                        self.store,
-                        &self.finance,
-                        &self.meta(&self.finance, &key(&format!("paid-{i}"))),
-                        id,
-                        &ExceptionDecisionInput {
-                            expected_version: current.order.version,
-                            exception: e.id,
-                            decision: ExceptionDecision::Approve,
-                            comment: Some("Paid in full, M-Pesa DEMO-PAY (demo)".into()),
-                        },
-                    )
-                    .await
-                    .context("payment confirmed")?;
-                }
-                view = sales_orders::get(self.store, seller, id).await?;
-            }
-        }
         match spec.stage {
             Stage::Awaiting => {
                 // The hold lasts four hours. A later run confirms again, which holds the

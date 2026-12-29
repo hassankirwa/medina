@@ -7,7 +7,7 @@ import type { Schemas } from "../../api/client";
 import { formatKes } from "../products/priceMath";
 import type { OrderChannel, OrderStatus, SalesOrder, SalesOrderSummary } from "./api";
 import { mayChangeDelivery } from "./orderEntry";
-import { awaitingPayment, CHANNEL_LABEL } from "./orders";
+import { CHANNEL_LABEL } from "./orders";
 
 // ------------------------------------------------------------------- row actions
 
@@ -218,25 +218,15 @@ export function orderProgress(o: ProgressOrder): Progress {
           },
           summary: { tone: "warning", text: "Hold ran out · confirm again" },
         }
-      : awaitingPayment(o)
-        ? {
-            steps: null,
-            banner: {
-              tone: "warning",
-              title: "Awaiting payment",
-              text: "This customer pays first. Stock is held while finance confirms the order is paid in full; then it goes to the warehouse.",
-            },
-            summary: { tone: "warning", text: "Stock held · Awaiting payment" },
-          }
-        : {
-            steps: null,
-            banner: {
-              tone: "warning",
-              title: "Waiting for approval",
-              text: "Stock is held while a price, credit or licence exception waits for a decision.",
-            },
-            summary: { tone: "warning", text: "Stock held · Awaiting approval" },
-          };
+      : {
+          steps: null,
+          banner: {
+            tone: "warning",
+            title: "Waiting for approval",
+            text: "Stock is held while a price, credit or licence exception waits for a decision.",
+          },
+          summary: { tone: "warning", text: "Stock held · Awaiting approval" },
+        };
   if (o.status === "cancelled")
     return {
       steps: null,

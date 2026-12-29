@@ -164,18 +164,17 @@ Sell the medicine you bought and priced. Working branch: Nairobi.
 | 3 | `head.main` | **Warehouse** → the pick list | **Check packing**, enter the count, **Packed: counts match**. | "The picker never checks their own work." |
 | 4 | `warehouse` | **Dispatch & Delivery** → Ready to dispatch → tick `SO-…` | **Plan the run**, **Dispatch: vehicle left**, then **Record outcome** with who signed. | "We know who received it, and when." |
 
-**Selling at Kakamega, to a customer who pays first:** working branch Kakamega.
+**Selling at Kakamega, to a new customer:** working branch Kakamega.
 
 | # | User | Find it by | Do | Say |
 | --- | --- | --- | --- | --- |
-| 1 | `agent.a` | Sales → **Sales orders** → New order | **Add new customer** (or pick one who pays first), add a medicine, **Review order**, **Confirm & send to finance**. Note the `SO-…`. | "No credit, so they pay before we deliver." |
+| 1 | `agent.a` | Sales → **Sales orders** → New order | **Add new customer**, add a medicine, **Review order**, **Confirm order**. Note the `SO-…`. | "A new customer is added without leaving the order." |
 | 2 | `head.a` | **My Tasks** → `SO-…` | **Approve**. Only appears if the price is below list. | "Sold below list price, so the head decides." |
-| 3 | `finance` | **My Tasks** → `SO-…` | Type the payment reference, **Confirm paid in full**. | "Finance confirms the money before anything leaves." |
-| 4 | `warehouse.a` | **My Tasks**, or **Warehouse** → tick `SO-…` | **Make a pick list**, enter the lot it names, **Confirm pick**. | "The system says which batch to take." |
-| 5 | `head.a` | **My Tasks**, or **Warehouse** → the pick list | **Check packing**, enter the count, **Packed: counts match**. | "The picker never checks their own work." |
-| 6 | `warehouse.a` | **Dispatch & Delivery** → Ready to dispatch → tick `SO-…` | **Plan the run**, **Dispatch: vehicle left**, then **Record outcome** with who signed. | "We know who received it, and when." |
+| 3 | `warehouse.a` | **My Tasks**, or **Warehouse** → tick `SO-…` | **Make a pick list**, enter the lot it names, **Confirm pick**. | "The system says which batch to take." |
+| 4 | `head.a` | **My Tasks**, or **Warehouse** → the pick list | **Check packing**, enter the count, **Packed: counts match**. | "The picker never checks their own work." |
+| 5 | `warehouse.a` | **Dispatch & Delivery** → Ready to dispatch → tick `SO-…` | **Plan the run**, **Dispatch: vehicle left**, then **Record outcome** with who signed. | "We know who received it, and when." |
 
-Login order: `agent.a` → `head.a` (only for a low price) → `finance` → `warehouse.a` → `head.a` → `warehouse.a`.
+Login order: `agent.a` → `head.a` (only for a low price) → `warehouse.a` → `head.a` → `warehouse.a`.
 
 **To show an approval:** as `head.main`, open **My Tasks** → the Westlands order (`SO-00017` on fresh data) → **Approve**.
 Say: "Sold below list price, so the head decides." Your own order skips this, because it's at the normal price.

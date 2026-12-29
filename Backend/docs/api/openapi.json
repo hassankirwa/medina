@@ -32683,7 +32683,7 @@
               "string",
               "null"
             ],
-            "description": "Required to reject, and to approve a credit, licence or payment exception (for a\npayment: the payment reference)."
+            "description": "Required to reject, and to approve a credit or licence exception."
           },
           "decision": {
             "$ref": "#/components/schemas/ExceptionDecisionDto"
@@ -34246,8 +34246,7 @@
         "enum": [
           "price",
           "credit",
-          "licence",
-          "payment"
+          "licence"
         ]
       },
       "ExceptionStatusDto": {

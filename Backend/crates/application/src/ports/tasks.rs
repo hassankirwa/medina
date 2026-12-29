@@ -243,8 +243,6 @@ pub struct TaskRow {
 pub struct OrderExceptionReach {
     pub at_sites: Vec<String>,
     pub credit_everywhere: bool,
-    /// Payment confirmations of pay-first orders, at every site (finance).
-    pub payment_everywhere: bool,
 }
 
 /// Which credit control tasks the caller sees (plan `finance` 8.6), so the queues are narrowed

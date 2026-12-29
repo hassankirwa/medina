@@ -20,7 +20,7 @@ describe("a new customer added from the order form", () => {
     expect(checkNewCustomer({ ...typed, phone: "12345" }).phone).toMatch(/Kenyan number/);
   });
 
-  it("pays first, belongs to the order's branch and needs no licence", () => {
+  it("is on cash terms, belongs to the order's branch and needs no licence", () => {
     const body = newCustomerRequest(typed, BRANCH);
     expect(body).toMatchObject({
       name: "Lakeview Pharmacy",

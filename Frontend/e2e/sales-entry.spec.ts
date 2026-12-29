@@ -232,9 +232,7 @@ test("⋯ → Edit delivery address changes a confirmed order's delivery", async
   );
 });
 
-test("a new customer is added on the order, pays first and the order waits for payment", async ({
-  page,
-}) => {
+test("a new customer is added on the order, and the order confirms at once", async ({ page }) => {
   await signIn(page, "/sales/orders");
   // Medina is not a shop: no walk-in sale.
   await expect(page.getByRole("link", { name: "Walk-in sale" })).toHaveCount(0);
@@ -262,12 +260,10 @@ test("a new customer is added on the order, pays first and the order waits for p
   await addMedicine(page, "Panadol", /Panadol 500 mg/, "2");
   await expectNoHorizontalScroll(page);
   await page.getByRole("button", { name: "Review order" }).click();
-  await expect(main(page)).toContainText("This customer pays first", { timeout: 15_000 });
-  await page.getByRole("button", { name: "Confirm & send to finance" }).click();
-
-  // Held for finance, not for the warehouse.
+  // Cash terms do not hold the order: it goes to the warehouse when confirmed.
+  await page.getByRole("button", { name: "Confirm order" }).click();
   await expect(page).toHaveURL(/\/sales\/orders\/[0-9a-f-]+$/, { timeout: 15_000 });
-  await expect(main(page)).toContainText("Awaiting payment");
+  await expect(main(page)).not.toContainText("Awaiting");
   await expect(main(page).getByRole("region", { name: "Delivery" })).toContainText(
     "Kenyatta Street, opposite the bus park",
   );

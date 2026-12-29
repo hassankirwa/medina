@@ -47,8 +47,6 @@ struct Counter {
     head: TestUser,
     finance: TestUser,
     director: TestUser,
-    /// warehouse_operator at MAIN: reads no sales order.
-    outsider: TestUser,
     /// receiving_clerk at MAIN (posts receipts).
     clerk: Principal,
 }
@@ -128,9 +126,6 @@ impl Counter {
                 .await,
             finance: w
                 .user("fin@example.test", &["finance_officer"], &main)
-                .await,
-            outsider: w
-                .user("wh@example.test", &["warehouse_operator"], &main)
                 .await,
             director: w
                 .user(
@@ -1282,8 +1277,7 @@ async fn an_email_order_keeps_its_provenance_files_and_history(pool: PgPool) {
     .send(&c.w.app)
     .await;
     assert_eq!(s, StatusCode::PAYLOAD_TOO_LARGE);
-    // The director reads every order but writes none; so does finance, which reads them
-    // to confirm pay-first orders are paid.
+    // The director reads every order but writes none; finance reads none.
     let (s, _) = upload_to(&files, &c.director, "x.png", png(200))
         .send(&c.w.app)
         .await;
@@ -1291,7 +1285,7 @@ async fn an_email_order_keeps_its_provenance_files_and_history(pool: PgPool) {
     let (s, _) = upload_to(&files, &c.finance, "x.png", png(201))
         .send(&c.w.app)
         .await;
-    assert_eq!(s, StatusCode::FORBIDDEN);
+    assert_eq!(s, StatusCode::NOT_FOUND);
     let mut webp = b"RIFF\x10\x00\x00\x00WEBPVP8 ".to_vec();
     webp.extend_from_slice(&[7; 8]);
     let (s, w) = upload_to(&files, &c.seller, "request.webp", webp)
@@ -1329,7 +1323,7 @@ async fn an_email_order_keeps_its_provenance_files_and_history(pool: PgPool) {
     assert_eq!(headers["content-type"], "application/pdf");
     assert_eq!(bytes, pdf);
     let (s, _, _) = Call::get(&content)
-        .token(&c.outsider.token)
+        .token(&c.finance.token)
         .send_raw(&c.w.app)
         .await;
     assert_eq!(s, StatusCode::NOT_FOUND);
@@ -1374,17 +1368,16 @@ async fn an_email_order_keeps_its_provenance_files_and_history(pool: PgPool) {
         .collect();
     assert!(seqs.windows(2).all(|w| w[0] < w[1]), "{seqs:?}");
     let (s, _) = Call::get(format!("{ORDERS}/{}/events", id(&o)))
-        .token(&c.outsider.token)
+        .token(&c.finance.token)
         .send(&c.w.app)
         .await;
     assert_eq!(s, StatusCode::NOT_FOUND);
 }
 
-/// Walkthrough 2026-12-19: a customer on cash terms pays first. Its order holds stock and
-/// waits until finance confirms it is paid in full, giving the payment reference; nobody else
-/// may. A place typed on the order that the customer did not have is saved to the customer.
+/// A customer on cash terms confirms at once: nothing waits for a payment (decided 2026-12-28,
+/// some pay the driver on delivery). A place typed on the order that the customer did not have is saved to the customer.
 #[sqlx::test(migrations = "../../migrations")]
-async fn a_pay_first_order_waits_for_finance_and_a_new_place_is_saved(pool: PgPool) {
+async fn a_cash_order_confirms_at_once_and_a_new_place_is_saved(pool: PgPool) {
     let c = Counter::new(pool).await;
     c.prices().await;
     c.receive("LOT-1", "2031-06-30", 5).await;
@@ -1431,16 +1424,13 @@ async fn a_pay_first_order_waits_for_finance_and_a_new_place_is_saved(pool: PgPo
     assert_eq!(o["delivery"]["address"], "Gate 4, Example Market");
     assert_eq!(o["delivery"]["label"], "Address 2");
     assert_eq!(o["preview"]["credit"], Value::Null, "no credit test");
-    assert_eq!(o["preview"]["exceptions"], json!(["payment"]));
+    assert_eq!(o["preview"]["exceptions"], json!([]));
 
-    let (s, waiting) = c.confirm(&c.seller, &o, "confirm", json!({})).await;
-    assert_eq!(s, StatusCode::OK, "{waiting}");
-    assert_eq!(waiting["status"], "awaiting_approval");
-    assert_eq!(waiting["exceptions"][0]["kind"], "payment");
-    // 2 boxes at 320.00; the amount due carries the VAT of the day.
-    assert_eq!(waiting["exceptions"][0]["detail"]["total"], "640.00");
-    assert!(waiting["exceptions"][0]["detail"]["amount_due"].is_string());
-    assert_eq!(c.reserved().await, 200, "stock is held while it waits");
+    let (s, confirmed) = c.confirm(&c.seller, &o, "confirm", json!({})).await;
+    assert_eq!(s, StatusCode::OK, "{confirmed}");
+    assert_eq!(confirmed["status"], "confirmed");
+    assert_eq!(confirmed["exceptions"], json!([]));
+    assert_eq!(c.reserved().await, 200, "held for the warehouse");
 
     // The new place is the customer's now, beside the first; the default stays.
     let saved = c
@@ -1461,46 +1451,4 @@ async fn a_pay_first_order_waits_for_finance_and_a_new_place_is_saved(pool: PgPo
         places,
         [("4 Example Lane", true), ("Gate 4, Example Market", false)]
     );
-
-    // Only finance confirms the payment: not the head of branch, not the director.
-    for who in [&c.head, &c.director, &c.supervisor] {
-        let (s, body) = c.decide(who, &waiting, 0, "approve", Some("paid")).await;
-        assert_eq!(s, StatusCode::FORBIDDEN, "{}: {body}", who.email);
-    }
-    // Finance sees it in My Tasks, and must give the payment reference.
-    let tasks = c.get(&c.finance, "/api/v1/my-tasks?type=sales_order").await;
-    assert_eq!(tasks["items"].as_array().map(Vec::len), Some(1), "{tasks}");
-    assert_eq!(tasks["items"][0]["document_id"], waiting["id"]);
-    let waiting = c
-        .get(&c.finance, &format!("{ORDERS}/{}", id(&waiting)))
-        .await;
-    let (s, body) = c.decide(&c.finance, &waiting, 0, "approve", None).await;
-    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
-    assert_eq!(body["details"]["fields"][0]["field"], "comment", "{body}");
-    let (s, paid) = c
-        .decide(
-            &c.finance,
-            &waiting,
-            0,
-            "approve",
-            Some("M-Pesa SYN-PAY-0001"),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{paid}");
-    assert_eq!(paid["status"], "confirmed");
-    assert_eq!(paid["exceptions"][0]["status"], "approved");
-    assert_eq!(paid["exceptions"][0]["comment"], "M-Pesa SYN-PAY-0001");
-    assert_eq!(c.reserved().await, 200, "kept for the warehouse");
-    let tasks = c.get(&c.finance, "/api/v1/my-tasks?type=sales_order").await;
-    assert_eq!(tasks["items"].as_array().map(Vec::len), Some(0), "{tasks}");
-
-    // A customer on credit terms is not held for payment.
-    let credit = c
-        .create(
-            &c.seller,
-            "draft-credit",
-            json!([{"sku_id": c.sku, "unit_code": "box", "quantity": 1}]),
-        )
-        .await;
-    assert_eq!(credit["preview"]["exceptions"], json!([]));
 }

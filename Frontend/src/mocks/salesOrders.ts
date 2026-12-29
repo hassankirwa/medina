@@ -162,14 +162,11 @@ const reads = (me: Me, site: string) =>
     "sales.order.approve_exception",
     "pricing.override",
   ].some((p) => at(me, site, p)) ||
-  me.organization_permissions.includes("customers.credit.approve") ||
-  // Finance confirms pay-first orders are paid, at every site.
-  me.organization_permissions.includes("finance.manage");
+  me.organization_permissions.includes("customers.credit.approve");
 
 function mayDecide(me: Me, o: Stored, kind: Schemas["ExceptionKindDto"]): boolean {
   if (o.makers.includes(me.user_id)) return false;
   if (kind === "price") return at(me, o.site_id, "pricing.override");
-  if (kind === "payment") return me.organization_permissions.includes("finance.manage");
   if (kind === "credit")
     return (
       at(me, o.site_id, "sales.order.approve_exception") ||
@@ -342,8 +339,6 @@ function assess(o: Stored, me: Me | null): Assessed {
   }
   const licence = licenceStatus(c?.ppb_licence_expires_on ?? null, todayIso());
   if (licence === "expired") exceptions.push("licence");
-  // A pay-first customer: finance confirms the money is in before the order goes out.
-  if (c?.payment_terms === "cash") exceptions.push("payment");
   return {
     prices,
     preview: {
@@ -667,12 +662,6 @@ function confirm(o: Stored, me: Me, body: Schemas["ConfirmRequest"]): Result {
       licence: c?.ppb_licence ?? null,
     });
   }
-  if (preview.exceptions.includes("payment"))
-    add(
-      "payment",
-      `${o.customer_name} pays first: finance confirms KES ${preview.total_with_vat} is paid in full before the order goes out`,
-      { amount_due: preview.total_with_vat, total: preview.total, vat: preview.vat },
-    );
   o.exceptions.push(...exceptions);
   o.confirmed_at = t;
   o.confirmed_by_name = nameOf(me.user_id);
@@ -1078,13 +1067,8 @@ export function salesOrderTaskSources(): TaskSource[] {
         waiting: e.status === "pending" && o.status === "awaiting_approval" && !holdOver(o),
         makers: o.makers,
         // Credit is also the director's (organization-wide); the mock lists the branch's.
-        permission:
-          e.kind === "price"
-            ? "pricing.override"
-            : e.kind === "payment"
-              ? "finance.manage"
-              : "sales.order.approve_exception",
-        checkedAt: e.kind === "payment" ? null : o.site_id,
+        permission: e.kind === "price" ? "pricing.override" : "sales.order.approve_exception",
+        checkedAt: o.site_id,
         decidedBy: e.decided_by ?? null,
         decision:
           e.status === "approved" ? "approved" : e.status === "rejected" ? "rejected" : null,

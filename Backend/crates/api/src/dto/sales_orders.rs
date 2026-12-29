@@ -75,7 +75,7 @@ mirror!(
 );
 mirror!(
     /// Why an order waits for a second person.
-    ExceptionKindDto <=> ExceptionKind { Price, Credit, Licence, Payment }
+    ExceptionKindDto <=> ExceptionKind { Price, Credit, Licence }
 );
 mirror!(
     ExceptionStatusDto <=> ExceptionStatus { Pending, Approved, Rejected, Void }
@@ -194,8 +194,7 @@ pub struct ConfirmRequest {
 pub struct DecisionRequest {
     pub expected_version: i32,
     pub decision: ExceptionDecisionDto,
-    /// Required to reject, and to approve a credit, licence or payment exception (for a
-    /// payment: the payment reference).
+    /// Required to reject, and to approve a credit or licence exception.
     pub comment: Option<String>,
 }
 

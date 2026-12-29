@@ -152,7 +152,6 @@ fn order_reach(p: &Principal) -> OrderExceptionReach {
     OrderExceptionReach {
         at_sites,
         credit_everywhere: p.access.has(Permission::CustomersCreditApprove),
-        payment_everywhere: p.access.has(Permission::FinanceManage),
     }
 }
 
@@ -229,7 +228,6 @@ pub fn decidable_types(p: &Principal) -> Vec<TaskType> {
         .filter(|t| match t {
             TaskType::SalesOrder => {
                 p.access.has(Permission::CustomersCreditApprove)
-                    || p.access.has(Permission::FinanceManage)
                     || p.access
                         .require_somewhere(Permission::OrderApproveException)
                         .is_ok()

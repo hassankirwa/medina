@@ -4,11 +4,8 @@ import type { SalesOrder } from "./api";
 import {
   ALL_CHANNELS,
   apiOrderErrors,
-  awaitingPayment,
   backordersSearch,
   CHANNELS,
-  commentRequired,
-  onlyPayment,
   placeText,
   savedPlace,
   filterBackorders,
@@ -222,25 +219,6 @@ describe("the draft form", () => {
     expect(savedPlace([a, b])).toBe("Nyali road");
     expect(savedPlace([a])).toBe("Moi Avenue, Mombasa");
     expect(savedPlace([])).toBe("");
-  });
-
-  it("calls an order held only for payment awaiting payment", () => {
-    const exc = (kind: string, status = "pending") => ({ kind, status });
-    const order = (status: string, ...e: Array<{ kind: string; status: string }>) =>
-      ({ status, exceptions: e }) as unknown as SalesOrder;
-    expect(onlyPayment(["payment"])).toBe(true);
-    expect(onlyPayment(["payment", "price"])).toBe(false);
-    expect(onlyPayment([])).toBe(false);
-    expect(awaitingPayment(order("awaiting_approval", exc("payment")))).toBe(true);
-    // A price approval decided earlier does not change what is waited for now.
-    expect(
-      awaitingPayment(order("awaiting_approval", exc("price", "approved"), exc("payment"))),
-    ).toBe(true);
-    expect(awaitingPayment(order("awaiting_approval", exc("credit"), exc("payment")))).toBe(false);
-    expect(awaitingPayment(order("confirmed", exc("payment", "approved")))).toBe(false);
-    // Finance gives the payment reference when confirming.
-    expect(commentRequired(["payment"], "approve")).toBe(true);
-    expect(commentRequired(["price"], "approve")).toBe(false);
   });
 
   it("puts the API's field errors on the right line", () => {

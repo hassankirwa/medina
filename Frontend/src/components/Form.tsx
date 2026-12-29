@@ -68,7 +68,7 @@ export function TextField({
   hint?: string;
   error?: string;
   placeholder?: string;
-  inputMode?: "text" | "numeric" | "decimal";
+  inputMode?: "text" | "numeric" | "decimal" | "tel";
   list?: string;
   required?: boolean;
   className?: string;

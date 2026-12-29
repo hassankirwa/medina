@@ -1,6 +1,6 @@
 //! "Add new customer" on the order form (walkthrough 2026-12-19): a customer who is not in the
 //! list yet is added without leaving the order. Four things are asked: name, type, phone and
-//! where to deliver. The customer pays first (cash terms) and belongs to the order's branch;
+//! where to deliver. The customer is on cash terms and belongs to the order's branch;
 //! credit, a licence and the rest are added later on the customer's own page. A possible
 //! duplicate is shown first: use that customer, or say this one is different.
 
@@ -119,7 +119,7 @@ export function NewCustomerBox({
         required
       />
       <p className="text-xs text-ink-subtle">
-        Pays before delivery, at {branchName}. Credit and other details are added later on the
+        On cash terms, at {branchName}. Credit and other details are added later on the
         customer&apos;s page.
       </p>
       {candidates.length > 0 && (

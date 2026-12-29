@@ -577,15 +577,11 @@ Yusuf** and choose **Nairobi HQ**.
    [ ] Searching the list for the email reference finds the order. [ ] The customer's page
    now lists the new place as an address. [ ] Ticking **Customer will collect** switches the
    location box off.
-4a. **New pay-first customer.** Sales orders → **New order**. [ ] There is no "Walk-in sale"
+4a. **New customer on the order.** Sales orders → **New order**. [ ] There is no "Walk-in sale"
    button and no "Walk-in" channel. → **Add new customer** → name, type, phone, delivery
    location → **Add customer**. [ ] The customer is on the order with that location. Add a
-   line → **Review order**. [ ] It says the customer pays first. → **Confirm & send to finance**.
-   [ ] The order shows **Awaiting payment** and holds its stock. As **`finance@`** → My Tasks
-   → the order → type a **Payment reference** → **Confirm paid in full**. [ ] The order is
-   confirmed, and only now does the warehouse see it as an order to pick. [ ] A head of
-   branch or the director cannot confirm the payment. [ ] A customer on credit terms
-   confirms as before.
+   line → **Review order** → **Confirm order**. [ ] The order is confirmed at once, with no
+   wait for payment, and the warehouse sees it as an order to pick.
 5. **Edit delivery.** Sales orders → the **⋯** menu on SO-00038 → **Edit delivery address**
    → pick "Mtwapa outlet". [ ] Delivery shows "Customer · Mtwapa outlet". [ ] Event history
    shows "Delivery changed". [ ] The menu item disappears once the order is on a delivery

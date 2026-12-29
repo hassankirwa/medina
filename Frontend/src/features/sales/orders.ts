@@ -78,14 +78,12 @@ export const EXCEPTION_LABEL: Record<ExceptionKind, string> = {
   price: "Price override",
   credit: "Over credit limit",
   licence: "Licence expired",
-  payment: "Payment before delivery",
 };
 /** Who decides each exception (BD-06, BD-56). */
 export const EXCEPTION_APPROVER: Record<ExceptionKind, string> = {
   price: "a sales supervisor or head of branch",
   credit: "the head of the selling branch or the director",
   licence: "the head of the selling branch",
-  payment: "finance, once it is paid in full",
 };
 
 export const PRICE_SOURCE_LABEL: Record<string, string> = {
@@ -171,9 +169,7 @@ export function salesAccess(me: Me): SalesAccess {
   return {
     read:
       SALES_READ.some(branchHas) ||
-      me.organization_permissions.includes("customers.credit.approve") ||
-      // Finance confirms pay-first orders are paid.
-      me.organization_permissions.includes("finance.manage"),
+      me.organization_permissions.includes("customers.credit.approve"),
     createSites,
     create: (site) => canAt(me, site, "sales.order.create"),
     confirm: (site) => canAt(me, site, "sales.order.confirm"),
@@ -538,28 +534,13 @@ export function confirmOutcome(o: SalesOrder): Outcome | null {
         ...new Set(kinds.map((k) => EXCEPTION_APPROVER[k])),
       ].join("; ")}).`
     : null;
-  const hold = onlyPayment(kinds)
-    ? "This customer pays first: stock is held for 4 hours while finance confirms the payment in full; prices are frozen on each line."
-    : kinds.length
-      ? "Stock is held for 4 hours while it waits for approval; prices are frozen on each line."
-      : "Stock is held until the order is picked or cancelled; prices are frozen on each line.";
+  const hold = kinds.length
+    ? "Stock is held for 4 hours while it waits for approval; prices are frozen on each line."
+    : "Stock is held until the order is picked or cancelled; prices are frozen on each line.";
   return { stock, approvals, hold };
 }
 
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-
-/** Payment is all that is waited for: the order is "Awaiting payment". */
-export function onlyPayment(kinds: ExceptionKind[]): boolean {
-  return kinds.length > 0 && kinds.every((k) => k === "payment");
-}
-
-/** An order held only until finance confirms a pay-first customer has paid. */
-export function awaitingPayment(o: Pick<SalesOrder, "status" | "exceptions">): boolean {
-  return (
-    o.status === "awaiting_approval" &&
-    onlyPayment((o.exceptions ?? []).filter((e) => e.status === "pending").map((e) => e.kind))
-  );
-}
 
 /** The reasons confirming needs now (credit over limit, licence expired). */
 export function reasonsNeeded(o: SalesOrder): { credit: boolean; licence: boolean } {
@@ -700,11 +681,9 @@ export function detailOf(e: OrderException): Record<string, string | number | bo
   return (e.detail ?? {}) as unknown as Record<string, string | number | boolean | null>;
 }
 
-/** Rejecting needs a comment, and approving credit, licence or payment too (API rule). */
+/** Rejecting needs a comment, and approving credit or licence too (API rule). */
 export function commentRequired(kinds: ExceptionKind[], decision: "approve" | "reject"): boolean {
-  return (
-    decision === "reject" || kinds.some((k) => k === "credit" || k === "licence" || k === "payment")
-  );
+  return decision === "reject" || kinds.some((k) => k === "credit" || k === "licence");
 }
 
 // ------------------------------------------------------------------- backorders (O6)

@@ -1251,11 +1251,17 @@ function readImportRow(
   return { body, errors, notes, phones };
 }
 
+/** The template's example row, known by its code, is never loaded. */
+const EXAMPLE_ROW = "this is the example row: delete it from the file";
+const isExample = (code?: string) => (code ?? "").trim().toUpperCase() === "EXAMPLE";
+
 function checkImportRows(s: State, rows: Array<{ row: number; values: Record<string, string> }>) {
   const seenCodes = new Map<string, number>();
   const seenKeys = new Map<string, number>();
   return rows.map(({ row, values }) => {
-    const read = readImportRow(s, values);
+    const read = isExample(values.legacy_code)
+      ? { errors: [{ field: "legacy_code", message: EXAMPLE_ROW }], notes: [], phones: [] }
+      : readImportRow(s, values);
     const out: ImportRow = {
       row,
       values,
@@ -1340,7 +1346,7 @@ export const customerImportHandlers = [
     const me = persona(request);
     if (!me) return reply(fail(401, "UNAUTHENTICATED", "Sign in again."));
     if (!canStage(me)) return reply(forbidden());
-    const text = `${IMPORT_FIELDS.join(",")}\r\nC0001,Example Pharmacy,Pharmacy,MSA,Wholesale,30 days,P051234567X,,Jane Example,0700 000 001,orders@example.test,"Links Road, Nyali",Mombasa,M2,"Tue, Fri",100000.00,\r\n`;
+    const text = `${IMPORT_FIELDS.join(",")}\r\nEXAMPLE,Example Pharmacy,Pharmacy,MSA,Wholesale,30 days,P051234567X,,Jane Example,0700 000 001,orders@example.test,"Links Road, Nyali",Mombasa,M2,"Tue, Fri",100000.00,\r\n`;
     return new HttpResponse(text, {
       headers: {
         "Content-Type": "text/csv; charset=utf-8",

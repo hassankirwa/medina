@@ -800,6 +800,23 @@ The order form asks for less, and a salesperson can add a customer without leavi
 > **Where in the code:** `delivery_at` and `remember_delivery` in `crates/application/src/sales_orders.rs`; `add_address` in `crates/application/src/customers.rs`. On the web: `DeliveryLocation.tsx`, `NewCustomerBox.tsx` and `newCustomer.ts` in `Frontend/src/features/sales/`, with `OrderFormPage.tsx` and `orders.ts`.
 > **How it was tested:** `a_cash_order_confirms_at_once_and_a_new_place_is_saved` confirms a cash customer's order through the web API; `a_typed_place_is_a_known_address_or_a_new_one` covers matching a typed place; On the web, unit tests cover the form, and the browser test `sales-entry` adds a new customer and confirms the order.
 
+# Part 16: Importing suppliers from a file
+
+## The big picture
+
+Medina fills in one Excel file per list: products, suppliers, customers and employees. Customers could already be loaded from a file; suppliers had to be typed in one at a time. Braison added a supplier import that works the same way as the customer one: a file is checked first and nothing is created, each row is shown as ready, possible duplicate, already in Medina or wrong, and then a person with approval rights loads it.
+
+- **All or nothing:** loading a file is one database transaction. If one row fails for a reason nobody expected, no supplier is created and the file can be loaded again.
+  > **Code:** `apply_supplier_import` in `crates/infrastructure/src/postgres/supplier_import.rs`. **Tests:** `a_failed_import_creates_nothing` makes the second row fail in the database and checks that the first is gone too.
+- **Codes for rows without one:** Medina gives the next free `SUP-0001`. Rows with their own code are created first, so a given code can never be one that the file uses further down.
+  > **Code:** `next_code` in the same file. **Tests:** `given_codes_never_take_one_the_file_or_medina_uses`.
+- **Two people at once:** imports are applied one at a time, and a row named like a supplier added since the check is left out. Two files holding the same supplier therefore create it once.
+  > **Code:** the advisory lock and `added_since` in the same file. **Tests:** `files_applied_together_do_not_double_a_supplier`.
+- **The template's example row is refused:** before this, forgetting to delete it would have created a real customer called "Example Pharmacy". It is known by its code, `EXAMPLE`, in both imports.
+  > **Code:** `is_example` in `crates/application/src/list_file.rs`, which also holds the file reading both imports share. **Tests:** `only_the_code_makes_an_example_row`, and `who_may_check_and_apply` loads the untouched customer template.
+- **One screen, two lists:** the upload box, the rows and the past imports are shared by the customer and supplier screens; each gives its own words and links. The buyer checks a file and a head of branch loads it. A head cannot see Procurement, so the page opens for them from the link of the checked file.
+  > **Code:** `Frontend/src/components/ListImport.tsx` and `Frontend/src/features/procurement/SupplierImportPage.tsx`. **Tests:** `supplierImport.test.tsx` and the browser test `suppliers-import.spec.ts`.
+
 # Key concepts
 
 ### From 2a

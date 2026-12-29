@@ -236,6 +236,10 @@ typed_id!(
     CustomerImportRunId
 );
 typed_id!(
+    /// One supplier list file as checked, and as applied.
+    ListImportRunId
+);
+typed_id!(
     /// A request to change a customer's credit limit (CLR-00001), approved by a second person.
     CreditLimitRequestId
 );

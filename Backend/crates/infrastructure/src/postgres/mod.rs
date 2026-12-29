@@ -41,6 +41,7 @@ mod settings;
 mod statement_matching;
 mod statement_runs;
 mod supplier_bills;
+mod supplier_import;
 mod support;
 mod tasks;
 mod telesales;

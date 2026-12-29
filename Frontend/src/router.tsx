@@ -43,6 +43,7 @@ import * as Procurement from "./features/procurement/lazy";
 import * as ProductsLazy from "./features/products/lazy";
 import { ORDER_STATUSES } from "./features/procurement/labels";
 import type { OrderStatus } from "./features/procurement/api";
+import type { SupplierImportSearch } from "./features/procurement/SupplierImportPage";
 import type { SupplierView } from "./features/procurement/SuppliersPage";
 import { isBatchView } from "./features/products/batches";
 import type { BatchesSearch } from "./features/products/BatchesPage";
@@ -612,6 +613,19 @@ const suppliers = createRoute({
     return (
       <Loading>
         <Procurement.SuppliersPage q={q} view={view} />
+      </Loading>
+    );
+  },
+});
+
+const supplierImport = createRoute({
+  getParentRoute: () => app,
+  path: "/procurement/suppliers/import",
+  validateSearch: (s: Record<string, unknown>): SupplierImportSearch => ({ run: str(s.run) }),
+  component: function SupplierImportRoute() {
+    return (
+      <Loading>
+        <Procurement.SupplierImportPage {...supplierImport.useSearch()} />
       </Loading>
     );
   },
@@ -2269,6 +2283,7 @@ const routeTree = root.addChildren([
     receipt,
     editReceipt,
     suppliers,
+    supplierImport,
     supplier,
     quarantine,
     priceLists,

@@ -24,10 +24,13 @@ const TABS: Array<{ id: ProcurementTab; label: string; to: TabPath }> = [
 export function ProcurementShell({
   crumbs,
   tab,
+  allow = false,
   children,
 }: {
   crumbs?: Crumb[];
   tab?: ProcurementTab;
+  /** Shows the page to someone without Procurement (an import's approver). */
+  allow?: boolean;
   children: ReactNode;
 }) {
   const access = useProcurementAccess();
@@ -66,7 +69,7 @@ export function ProcurementShell({
         ) : undefined
       }
     >
-      {access.read ? children : <NoAccess what="Procurement" />}
+      {access.read || allow ? children : <NoAccess what="Procurement" />}
     </AppShell>
   );
 }

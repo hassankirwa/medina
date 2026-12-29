@@ -38,8 +38,8 @@ fn api_v1() -> Router<AppState> {
         customer_imports, customer_payments, customers, delivery_runs, finance, finance_settings,
         goods_receipts, imports, invoices, me, month_end, opening_invoices, payables, payment_runs,
         pick_lists, price_agreements, prices, pricing, products, purchase_orders, receivables,
-        sales_orders, search, statement_runs, statements, stock, supplier_bills, suppliers, tasks,
-        telesales, transfers, users, vat_relief, warehouse, write_offs,
+        sales_orders, search, statement_runs, statements, stock, supplier_bills, supplier_imports,
+        suppliers, tasks, telesales, transfers, users, vat_relief, warehouse, write_offs,
     };
     Router::new()
         .route("/me", get(me::me))
@@ -596,6 +596,23 @@ fn api_v1() -> Router<AppState> {
         .route(
             "/customer-imports/{import_id}/apply",
             post(customer_imports::apply),
+        )
+        .route(
+            "/supplier-imports",
+            get(supplier_imports::list)
+                .post(supplier_imports::check)
+                .layer(DefaultBodyLimit::max(
+                    medina_application::price_import::MAX_IMPORT_BYTES,
+                )),
+        )
+        .route(
+            "/supplier-imports/template",
+            get(supplier_imports::template),
+        )
+        .route("/supplier-imports/{import_id}", get(supplier_imports::get))
+        .route(
+            "/supplier-imports/{import_id}/apply",
+            post(supplier_imports::apply),
         )
         .route("/suppliers", get(suppliers::list).post(suppliers::create))
         .route(

@@ -25,7 +25,7 @@ const RUN_SELECT: &str =
     JOIN users c ON c.id = r.checked_by
     LEFT JOIN users a ON a.id = r.applied_by";
 
-fn status(r: &PgRow) -> AppResult<ImportRunStatus> {
+pub(super) fn status(r: &PgRow) -> AppResult<ImportRunStatus> {
     match r.try_get::<String, _>("status").map_err(db)?.as_str() {
         "checked" => Ok(ImportRunStatus::Checked),
         "applied" => Ok(ImportRunStatus::Applied),
@@ -38,7 +38,7 @@ fn count(r: &PgRow, column: &str) -> AppResult<u32> {
     u32::try_from(n).map_err(AppError::internal)
 }
 
-fn counts(r: &PgRow) -> AppResult<ImportCounts> {
+pub(super) fn counts(r: &PgRow) -> AppResult<ImportCounts> {
     let opt = |column: &str| -> AppResult<Option<u32>> {
         r.try_get::<Option<i32>, _>(column)
             .map_err(db)?
@@ -97,11 +97,11 @@ async fn load_run(
         .transpose()
 }
 
-fn n(v: u32) -> AppResult<i32> {
+pub(super) fn n(v: u32) -> AppResult<i32> {
     i32::try_from(v).map_err(AppError::internal)
 }
 
-fn actor(meta: &CommandMeta) -> AppResult<uuid::Uuid> {
+pub(super) fn actor(meta: &CommandMeta) -> AppResult<uuid::Uuid> {
     meta.actor
         .user_id()
         .map(|u| u.as_uuid())

@@ -191,16 +191,24 @@ async fn who_may_check_and_apply(pool: PgPool) {
         .send(&d.w.app)
         .await;
     assert_eq!(s, StatusCode::FORBIDDEN);
-    let (s, _, bytes) = Call::get("/api/v1/customer-imports/template")
+    let (s, _, template) = Call::get("/api/v1/customer-imports/template")
         .token(&d.head.token)
         .send_raw(&d.w.app)
         .await;
     assert_eq!(s, StatusCode::OK);
     assert!(
-        String::from_utf8(bytes)
+        String::from_utf8(template.clone())
             .expect("utf-8")
             .starts_with("legacy_code,name,")
     );
+    // The template left as it is loads nobody: its example row is refused.
+    let (s, untouched) = Call::post("/api/v1/customer-imports?file_name=template.csv")
+        .token(&d.head.token)
+        .csv(&template)
+        .send(&d.w.app)
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{untouched}");
+    assert_eq!(row(&untouched, 2)["status"], "error");
 
     let (_, run) = d.check(&d.head, "customers.csv", FILE).await;
     let id = run["id"].as_str().expect("id");

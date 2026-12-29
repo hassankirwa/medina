@@ -11,7 +11,8 @@ use crate::routes::{
     goods_receipts, health, imports, invoices, me, month_end, opening_invoices, payables,
     payment_runs, pick_lists, price_agreements, prices, pricing, products, purchase_orders,
     receivables, sales_orders, search, statement_runs, statements, stock, supplier_bills,
-    suppliers, tasks, telesales, transfers, users, vat_relief, warehouse, write_offs,
+    supplier_imports, suppliers, tasks, telesales, transfers, users, vat_relief, warehouse,
+    write_offs,
 };
 
 struct BearerAuth;
@@ -63,6 +64,8 @@ impl Modify for BearerAuth {
         prices::check_price_import, prices::create_imported,
         price_agreements::list, price_agreements::get, price_agreements::create,
         price_agreements::amend, price_agreements::customer_prices,
+        supplier_imports::check, supplier_imports::list, supplier_imports::get,
+        supplier_imports::apply, supplier_imports::template,
         suppliers::list, suppliers::create, suppliers::get, suppliers::update,
         suppliers::list_items, suppliers::search_items, suppliers::create_item, suppliers::update_item,
         purchase_orders::list, purchase_orders::create, purchase_orders::get,

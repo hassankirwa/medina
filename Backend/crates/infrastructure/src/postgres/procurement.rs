@@ -217,54 +217,79 @@ fn item_audit(i: &SupplierItem) -> serde_json::Value {
     })
 }
 
+/// Creates a supplier with its contacts and audit event, inside the caller's transaction.
+/// `import_run` is the list import it came from, if one.
+pub(super) async fn insert_supplier(
+    conn: &mut PgConnection,
+    meta: &CommandMeta,
+    new: &NewSupplier,
+    active: bool,
+    import_run: Option<Uuid>,
+) -> AppResult<Supplier> {
+    let user = actor(meta)?;
+    let id = SupplierId::new();
+    sqlx::query(
+        "INSERT INTO suppliers (id, organization_id, code, name, payment_terms_days,
+                                synthetic, active, import_run_id, created_by, updated_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9)",
+    )
+    .bind(id.as_uuid())
+    .bind(meta.organization_id.as_uuid())
+    .bind(new.code.as_str())
+    .bind(&new.name)
+    .bind(new.payment_terms_days)
+    .bind(new.synthetic)
+    .bind(active)
+    .bind(import_run)
+    .bind(user.as_uuid())
+    .execute(&mut *conn)
+    .await
+    .map_err(|e| match constraint(&e) {
+        Some((c, name)) if c == UNIQUE_VIOLATION && name == "suppliers_code_unique" => {
+            AppError::Duplicate {
+                code: "DUPLICATE_CODE",
+                message: format!("supplier code {} is already used", new.code.as_str()),
+            }
+        }
+        _ => db(e),
+    })?;
+    write_contacts(
+        &mut *conn,
+        meta.organization_id,
+        id.as_uuid(),
+        &new.contacts,
+    )
+    .await?;
+    let supplier = load_supplier(&mut *conn, meta.organization_id, id, false)
+        .await?
+        .ok_or_else(|| AppError::internal("supplier vanished"))?;
+    let mut changes = json!({"after": supplier_audit(&supplier)});
+    if let Some(run) = import_run {
+        changes["import_run_id"] = json!(run);
+    }
+    audit_meta(
+        &mut *conn,
+        meta,
+        AuditEntry {
+            action: "procurement.supplier.created",
+            object_type: "supplier",
+            object_id: Some(id.as_uuid()),
+            reason: None,
+            changes,
+        },
+    )
+    .await?;
+    Ok(supplier)
+}
+
 impl ProcurementStore for PgDirectory {
     async fn create_supplier(&self, meta: &CommandMeta, new: &NewSupplier) -> AppResult<Supplier> {
         const SCOPE: &str = "procurement.supplier.create";
-        let user = actor(meta)?;
         let mut tx = self.pool.begin().await.map_err(db)?;
         if let Claim::Replay(supplier) = claim(&mut tx, meta, SCOPE).await? {
             return Ok(supplier);
         }
-        let id = SupplierId::new();
-        sqlx::query(
-            "INSERT INTO suppliers (id, organization_id, code, name, payment_terms_days,
-                                    synthetic, created_by, updated_by)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $7)",
-        )
-        .bind(id.as_uuid())
-        .bind(meta.organization_id.as_uuid())
-        .bind(new.code.as_str())
-        .bind(&new.name)
-        .bind(new.payment_terms_days)
-        .bind(new.synthetic)
-        .bind(user.as_uuid())
-        .execute(&mut *tx)
-        .await
-        .map_err(|e| match constraint(&e) {
-            Some((c, name)) if c == UNIQUE_VIOLATION && name == "suppliers_code_unique" => {
-                AppError::Duplicate {
-                    code: "DUPLICATE_CODE",
-                    message: format!("supplier code {} is already used", new.code.as_str()),
-                }
-            }
-            _ => db(e),
-        })?;
-        write_contacts(&mut tx, meta.organization_id, id.as_uuid(), &new.contacts).await?;
-        let supplier = load_supplier(&mut tx, meta.organization_id, id, false)
-            .await?
-            .ok_or_else(|| AppError::internal("supplier vanished"))?;
-        audit_meta(
-            &mut tx,
-            meta,
-            AuditEntry {
-                action: "procurement.supplier.created",
-                object_type: "supplier",
-                object_id: Some(id.as_uuid()),
-                reason: None,
-                changes: json!({"after": supplier_audit(&supplier)}),
-            },
-        )
-        .await?;
+        let supplier = insert_supplier(&mut tx, meta, new, true, None).await?;
         complete(&mut tx, meta, SCOPE, &supplier).await?;
         tx.commit().await.map_err(db)?;
         Ok(supplier)

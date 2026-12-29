@@ -34,6 +34,7 @@ pub mod search;
 pub mod statement_runs;
 pub mod statements;
 pub mod supplier_bills;
+pub mod supplier_import;
 pub mod tasks;
 pub mod telesales;
 pub mod transfers;

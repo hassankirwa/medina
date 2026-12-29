@@ -33,6 +33,7 @@ import { resetStockCounts, stockCountHandlers } from "./stockCounts";
 import { resetStockLedger, stockLedgerHandlers } from "./stockLedger";
 import { taskHandlers } from "./tasks";
 import { dispatchHandlers } from "./dispatch";
+import { resetSupplierImports, supplierImportHandlers } from "./supplierImports";
 import { resetTelesales, telesalesHandlers } from "./telesales";
 import { resetTransfers, transferHandlers } from "./transfers";
 import { resetWarehouse, warehouseHandlers } from "./warehouse";
@@ -48,6 +49,7 @@ export function resetMockState(): void {
   resetFinanceSettings();
   resetImports();
   resetProcurement();
+  resetSupplierImports();
   resetProductsModule();
   resetSalesOrders();
   resetStockLedger();
@@ -129,6 +131,7 @@ export const handlers = [
   ...stockCountHandlers,
   ...catalogueHandlers,
   ...importHandlers,
+  ...supplierImportHandlers,
   ...procurementHandlers,
   ...productsModuleHandlers,
   ...transferHandlers,

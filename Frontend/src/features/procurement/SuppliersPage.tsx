@@ -3,7 +3,7 @@
 
 import { Link, useNavigate } from "@tanstack/react-router";
 import clsx from "clsx";
-import { Ban, Building2, Inbox, Pencil, Plus, Search, Star } from "lucide-react";
+import { Ban, Building2, FileUp, Inbox, Pencil, Plus, Search, Star } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { ApiError } from "../../api/client";
 import { Dialog } from "../../components/Dialog";
@@ -70,13 +70,20 @@ export function SuppliersPage({ q, view = "all" }: { q?: string; view?: Supplier
             <p className="text-ink-muted">Who we buy from, their terms and what they sell us.</p>
           </div>
           {access.suppliers && (
-            <button
-              type="button"
-              className="btn btn-primary gap-2"
-              onClick={() => setCreating(true)}
-            >
-              <Plus aria-hidden className="size-5" /> New supplier
-            </button>
+            <div className="flex flex-wrap gap-2">
+              {access.importStage && (
+                <Link to="/procurement/suppliers/import" className="btn btn-outline gap-2">
+                  <FileUp aria-hidden className="size-5" /> Import
+                </Link>
+              )}
+              <button
+                type="button"
+                className="btn btn-primary gap-2"
+                onClick={() => setCreating(true)}
+              >
+                <Plus aria-hidden className="size-5" /> New supplier
+              </button>
+            </div>
           )}
         </div>
         <form

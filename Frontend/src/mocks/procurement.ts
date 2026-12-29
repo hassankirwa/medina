@@ -371,6 +371,30 @@ export function resetProcurement(): void {
   db = seed();
 }
 
+/** The suppliers, and adding one, for the supplier import mock. */
+export function mockSuppliers(): Supplier[] {
+  return [...db.suppliers.values()];
+}
+
+export function addMockSupplier(
+  x: Pick<Supplier, "code" | "name" | "contacts" | "payment_terms_days" | "active">,
+): Supplier {
+  const at = new Date().toISOString();
+  const s: Supplier = {
+    ...x,
+    id: nextId(),
+    synthetic: false,
+    blocked: false,
+    blocked_reason: null,
+    can_order: x.active,
+    version: 1,
+    created_at: at,
+    updated_at: at,
+  };
+  db.suppliers.set(s.id, s);
+  return s;
+}
+
 /** The suppliers, and the posted receipts with their orders, for the supplier bills mock. */
 export function mockBillingSource(): {
   suppliers: Supplier[];

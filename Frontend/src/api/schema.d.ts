@@ -5102,6 +5102,93 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/supplier-imports": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Supplier imports, newest first. Requires `imports.approve`, or `imports.stage` with
+     *     `procurement.supplier.manage`.
+     */
+    get: operations["list_supplier_imports"];
+    put?: never;
+    /**
+     * Reads a supplier list file (the body: .xlsx, .xls or UTF-8 .csv, up to 10 MiB and 5,000
+     *     rows), checks every row and keeps the check as a run: ok, possible duplicate (the name
+     *     of a supplier in Medina or of an earlier row), already in Medina (its code), or error.
+     *     Nothing is created until the run is applied. Requires `imports.stage` and
+     *     `procurement.supplier.manage`.
+     */
+    post: operations["check_supplier_import"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/supplier-imports/template": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * A CSV with the columns an import reads and one example row, which an import refuses.
+     *     Requires `imports.stage` and `procurement.supplier.manage`.
+     */
+    get: operations["supplier_import_template"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/supplier-imports/{import_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One supplier import with every row and, once applied, what became of each. */
+    get: operations["get_supplier_import"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/supplier-imports/{import_id}/apply": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Applies a checked import in one transaction: every row is checked again, then the ok rows
+     *     and the possible duplicates named in `confirm_rows` become suppliers. A row without a code
+     *     is given the next free `SUP-0001`. Errors and codes already in Medina are never applied.
+     *     Applying an applied import returns it unchanged. Requires `imports.approve` and an
+     *     `Idempotency-Key`.
+     */
+    post: operations["apply_supplier_import"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/supplier-items": {
     parameters: {
       query?: never;
@@ -5934,6 +6021,10 @@ export interface components {
     };
     ApplyCustomerImportRequest: {
       /** @description Row numbers of possible duplicates the person confirmed as different customers. */
+      confirm_rows?: number[];
+    };
+    ApplySupplierImportRequest: {
+      /** @description Row numbers of possible duplicates the person confirmed as different suppliers. */
       confirm_rows?: number[];
     };
     /**
@@ -9740,6 +9831,14 @@ export interface components {
       period_status: components["schemas"]["PeriodStatusDto"];
       /** @description Account codes used in the month with no package code. */
       unmapped: string[];
+    };
+    /** @description A supplier already in Medina. */
+    KnownSupplierDto: {
+      /** @example SUP-0001 */
+      code: string;
+      /** Format: uuid */
+      id: string;
+      name: string;
     };
     LandedCostDto: {
       /**
@@ -14797,6 +14896,73 @@ export interface components {
        * @description Send back as `expected_version` when editing.
        */
       version: number;
+    };
+    /** @description A supplier list file as checked, with every row; applied or not. */
+    SupplierImportDto: {
+      /** Format: date-time */
+      applied_at?: string | null;
+      applied_by_name?: string | null;
+      /** Format: date-time */
+      checked_at: string;
+      checked_by_name: string;
+      columns: components["schemas"]["CustomerImportColumnDto"][];
+      counts: components["schemas"]["CustomerImportCountsDto"];
+      file_name: string;
+      /** Format: uuid */
+      id: string;
+      rows: components["schemas"]["SupplierImportRowDto"][];
+      sheet?: string | null;
+      status: components["schemas"]["CustomerImportStatusDto"];
+    };
+    /** @description What applying did with the row. */
+    SupplierImportOutcomeDto: {
+      kind: components["schemas"]["CustomerImportOutcomeKindDto"];
+      /** @description Why it was skipped. */
+      reason?: string | null;
+      supplier_code?: string | null;
+      /** Format: uuid */
+      supplier_id?: string | null;
+    };
+    SupplierImportPage: {
+      items: components["schemas"]["SupplierImportSummaryDto"][];
+      /** Format: uuid */
+      next_cursor?: string | null;
+    };
+    SupplierImportRowDto: {
+      /** @description Suppliers already in Medina with the same name. */
+      candidates: components["schemas"]["KnownSupplierDto"][];
+      errors: components["schemas"]["CustomerImportRowErrorDto"][];
+      existing?: components["schemas"]["KnownSupplierDto"] | null;
+      notes: string[];
+      outcome?: components["schemas"]["SupplierImportOutcomeDto"] | null;
+      /**
+       * Format: int32
+       * @description The row's number in the file (the header is row 1).
+       */
+      row: number;
+      /**
+       * Format: int32
+       * @description The earlier row of the file with the same name.
+       */
+      same_as_row?: number | null;
+      status: components["schemas"]["CustomerImportRowStatusDto"];
+      /** @description The values read, by field, as typed. */
+      values: {
+        [key: string]: string;
+      };
+    };
+    SupplierImportSummaryDto: {
+      /** Format: date-time */
+      applied_at?: string | null;
+      applied_by_name?: string | null;
+      /** Format: date-time */
+      checked_at: string;
+      checked_by_name: string;
+      counts: components["schemas"]["CustomerImportCountsDto"];
+      file_name: string;
+      /** Format: uuid */
+      id: string;
+      status: components["schemas"]["CustomerImportStatusDto"];
     };
     SupplierItemDto: {
       active: boolean;
@@ -30307,6 +30473,218 @@ export interface operations {
         };
       };
       /** @description A reason is required */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_supplier_imports: {
+    parameters: {
+      query?: {
+        /** @description 1-200, default 50. */
+        limit?: number;
+        after?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SupplierImportPage"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  check_supplier_import: {
+    parameters: {
+      query: {
+        /**
+         * @description The file's name: `.xlsx`, `.xls` or `.csv` decides how it is read.
+         * @example suppliers.xlsx
+         */
+        file_name: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/octet-stream": number[];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SupplierImportDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Over 10 MiB */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `file_name`, `file` (unreadable, empty, too many rows) or `columns.name` when no column is the name */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  supplier_import_template: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The template (.csv) */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "text/csv": number[];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_supplier_import: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        import_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SupplierImportDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  apply_supplier_import: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        import_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ApplySupplierImportRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SupplierImportDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description FILE_ALREADY_IMPORTED (another import of the same file was applied), DUPLICATE_CODE (a supplier took a code meanwhile: try again) or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `confirm_rows` naming a row that is not a possible duplicate */
       422: {
         headers: {
           [name: string]: unknown;

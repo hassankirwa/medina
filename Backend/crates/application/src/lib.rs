@@ -15,6 +15,7 @@ pub mod customer_import;
 pub mod customer_payments;
 pub mod customers;
 pub mod delivery;
+pub mod employee_import;
 pub mod error;
 pub mod finance;
 pub mod finance_settings;

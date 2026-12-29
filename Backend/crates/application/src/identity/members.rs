@@ -6,7 +6,7 @@ use medina_domain::shared::ids::{BranchId, UserId};
 
 use super::{Principal, normalize_roles};
 use crate::context::{CommandMeta, IdempotencyKey, Page, Paged};
-use crate::error::{AppError, AppResult};
+use crate::error::{AppError, AppResult, FieldError};
 use crate::ports::store::{
     IdentityStore, InviteMember, Member, MemberAccess, MembershipStatus, Role,
 };
@@ -100,6 +100,35 @@ pub async fn get_member<S: IdentityStore>(
         .ok_or(AppError::NotFound("user"))
 }
 
+/// A checked invitation, or everything that is wrong with it.
+pub(crate) fn new_invitation(
+    email: &str,
+    name: &str,
+    access: &AccessInput,
+) -> Result<InviteMember, Vec<FieldError>> {
+    let mut errors = Vec::new();
+    let mut keep = |e: AppError| match e {
+        AppError::Validation(found) => errors.extend(found),
+        e => errors.push(FieldError {
+            field: "email".into(),
+            message: e.to_string(),
+        }),
+    };
+    let email = validate_email(email).map_err(&mut keep).ok();
+    let name = display_name("display_name", name)
+        .map_err(|e| keep(e.into()))
+        .ok();
+    let access = validate_access(access).map_err(&mut keep).ok();
+    match (email, name, access) {
+        (Some(email), Some(display_name), Some(access)) => Ok(InviteMember {
+            email,
+            display_name,
+            access,
+        }),
+        _ => Err(errors),
+    }
+}
+
 /// Invite by email. The person signs in through Keycloak with that (verified) email, and
 /// the first sign-in links their Keycloak account to this user.
 pub async fn invite_member<S: IdentityStore>(
@@ -109,11 +138,7 @@ pub async fn invite_member<S: IdentityStore>(
     name: &str,
     access: &AccessInput,
 ) -> AppResult<Member> {
-    let invite = InviteMember {
-        email: validate_email(email)?,
-        display_name: display_name("display_name", name)?,
-        access: validate_access(access)?,
-    };
+    let invite = new_invitation(email, name, access).map_err(AppError::Validation)?;
     store.invite_member(meta, &invite).await
 }
 

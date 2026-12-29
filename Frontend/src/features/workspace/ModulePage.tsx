@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { ArrowLeft, Construction, ShieldX } from "lucide-react";
+import { ArrowLeft, Construction, FileUp, ShieldX } from "lucide-react";
 import { StatusScreen } from "../../components/StatusScreen";
 import { AppShell } from "../../layout/AppShell";
 import { useCurrentMe } from "../me/MeContext";
@@ -72,6 +72,12 @@ export function ModulePage({ moduleId }: { moduleId: string }) {
             )}
           </p>
         </div>
+
+        {m.id === "user-admin" && effectivePermissions(me).has("identity.user.manage") && (
+          <Link to="/users/import" className="btn btn-primary mt-6 w-full gap-2 sm:w-auto">
+            <FileUp aria-hidden className="size-5" /> Import employees
+          </Link>
+        )}
 
         <h2 className="mt-8 text-lg font-bold">First screens planned</h2>
         <ul className="mt-3 grid gap-2 sm:grid-cols-2">

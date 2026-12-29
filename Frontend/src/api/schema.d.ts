@@ -1227,6 +1227,90 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/employee-imports": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Employee imports, newest first. Requires `identity.user.manage`. */
+    get: operations["list_employee_imports"];
+    put?: never;
+    /**
+     * Reads an employee list file (the body: .xlsx, .xls or UTF-8 .csv, up to 10 MiB and 5,000
+     *     rows), checks every row and keeps the check as a run: ok; `duplicate`, to be confirmed
+     *     (wide access, or a name already used); `existing`, left out (has access, or does not use
+     *     the system); or error. Nobody is invited until the run is applied. Requires
+     *     `identity.user.manage`.
+     */
+    post: operations["check_employee_import"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/employee-imports/template": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * A CSV with the columns an import reads and one example row, which an import refuses.
+     *     Requires `identity.user.manage`.
+     */
+    get: operations["employee_import_template"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/employee-imports/{import_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One employee import with every row and, once applied, what became of each. */
+    get: operations["get_employee_import"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/employee-imports/{import_id}/apply": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Applies a checked import in one transaction: every row is checked again, then the ok rows
+     *     and those named in `confirm_rows` are invited, each with the role and branch of the row.
+     *     They gain access at their first Keycloak sign-in with that verified email. Someone who has
+     *     access is never changed. Applying an applied import returns it unchanged. Requires
+     *     `identity.user.manage` and an `Idempotency-Key`.
+     */
+    post: operations["apply_employee_import"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/finance/accounts": {
     parameters: {
       query?: never;
@@ -6023,6 +6107,10 @@ export interface components {
       /** @description Row numbers of possible duplicates the person confirmed as different customers. */
       confirm_rows?: number[];
     };
+    ApplyEmployeeImportRequest: {
+      /** @description Row numbers of the `duplicate` rows the person confirmed. */
+      confirm_rows?: number[];
+    };
     ApplySupplierImportRequest: {
       /** @description Row numbers of possible duplicates the person confirmed as different suppliers. */
       confirm_rows?: number[];
@@ -8806,6 +8894,60 @@ export interface components {
       email: string;
       name: string;
       role?: string | null;
+    };
+    /** @description An employee list file as checked, with every row; applied or not. */
+    EmployeeImportDto: {
+      /** Format: date-time */
+      applied_at?: string | null;
+      applied_by_name?: string | null;
+      /** Format: date-time */
+      checked_at: string;
+      checked_by_name: string;
+      columns: components["schemas"]["CustomerImportColumnDto"][];
+      counts: components["schemas"]["CustomerImportCountsDto"];
+      file_name: string;
+      /** Format: uuid */
+      id: string;
+      rows: components["schemas"]["EmployeeImportRowDto"][];
+      sheet?: string | null;
+      status: components["schemas"]["CustomerImportStatusDto"];
+    };
+    /** @description What applying did with the row. */
+    EmployeeImportOutcomeDto: {
+      /** @description `created`: invited. */
+      kind: components["schemas"]["CustomerImportOutcomeKindDto"];
+      /** @description Why the row was left out. */
+      reason?: string | null;
+      /** Format: uuid */
+      user_id?: string | null;
+    };
+    EmployeeImportPage: {
+      items: components["schemas"]["SupplierImportSummaryDto"][];
+      /** Format: uuid */
+      next_cursor?: string | null;
+    };
+    EmployeeImportRowDto: {
+      /** @description Why the row must be confirmed: wide access, or a name already used. */
+      confirm: string[];
+      errors: components["schemas"]["CustomerImportRowErrorDto"][];
+      /** @description Why the row is left out: the person has access, or does not use the system. */
+      left_out?: string | null;
+      notes: string[];
+      outcome?: components["schemas"]["EmployeeImportOutcomeDto"] | null;
+      /**
+       * Format: int32
+       * @description The row's number in the file (the header is row 1).
+       */
+      row: number;
+      /**
+       * @description `duplicate`: invited only when confirmed (see `confirm`). `existing`: left out (see
+       *     `left_out`).
+       */
+      status: components["schemas"]["CustomerImportRowStatusDto"];
+      /** @description The values read, by field, as typed. */
+      values: {
+        [key: string]: string;
+      };
     };
     EndCallRequest: {
       /**
@@ -19800,6 +19942,218 @@ export interface operations {
         };
       };
       /** @description VALIDATION_FAILED: file (not a JPEG or PDF) */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_employee_imports: {
+    parameters: {
+      query?: {
+        /** @description 1-200, default 50. */
+        limit?: number;
+        after?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["EmployeeImportPage"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  check_employee_import: {
+    parameters: {
+      query: {
+        /**
+         * @description The file's name: `.xlsx`, `.xls` or `.csv` decides how it is read.
+         * @example employees.xlsx
+         */
+        file_name: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/octet-stream": number[];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["EmployeeImportDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Over 10 MiB */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `file_name`, `file` (unreadable, empty, too many rows) or `columns.name` when no column is the name */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  employee_import_template: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The template (.csv) */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "text/csv": number[];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_employee_import: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        import_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["EmployeeImportDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  apply_employee_import: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        import_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ApplyEmployeeImportRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["EmployeeImportDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description FILE_ALREADY_IMPORTED (another import of the same file was applied), ALREADY_MEMBER (someone was invited meanwhile: try again) or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `confirm_rows` naming a row that is not waiting to be confirmed */
       422: {
         headers: {
           [name: string]: unknown;

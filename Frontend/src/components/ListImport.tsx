@@ -35,7 +35,17 @@ export interface ImportWords {
   existing: string;
   /** API error codes in the screen's words. */
   errors: Record<string, string>;
+  /** What a row waiting for a tick is called; a possible duplicate unless said. */
+  confirm?: { status: string; filter: string; tick: string };
+  /** What applying does; "Create" and "created" unless said. */
+  verb?: { act: string; done: string };
+  /** False when a row holds no list of phone numbers. */
+  phones?: boolean;
+  /** Which rows are left out, after the count to be created. */
+  leftOut?: string;
 }
+
+const CREATE = { act: "Create", done: "created" };
 
 const count = (n: number, w: ImportWords) => `${n} ${n === 1 ? w.one : w.many}`;
 
@@ -66,11 +76,11 @@ export function ImportUpload({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h2 id="upload-heading" className="text-xl font-bold">
-            Upload a {words.one} list
+            Upload {/^[aeiou]/.test(words.one) ? "an" : "a"} {words.one} list
           </h2>
           <p className="mt-1 text-sm text-ink-subtle">
             Excel or CSV, up to 5,000 rows. Columns are matched by name; the template lists them.
-            Separate several phone numbers with “;”.
+            {words.phones !== false && "Separate several phone numbers with “;”."}
           </p>
         </div>
         <button
@@ -112,19 +122,24 @@ export function ImportRunView<R extends ImportRow>({
   run,
   canApply,
   apply,
+  only,
   row,
 }: {
   words: ImportWords;
   run: ImportRun<R>;
   canApply: boolean;
   apply: UseMutationResult<ImportRun<R>, ApiError, { id: string; confirm: number[]; key: string }>;
+  /** One more way to narrow the rows shown. */
+  only?: { label: string; test: (r: R) => boolean };
   row: (r: R, tick: RowTick) => ReactNode;
 }) {
+  const [narrowed, setNarrowed] = useState(false);
+  const verb = words.verb ?? CREATE;
   const [filter, setFilter] = useState<RowFilter>("all");
   const [ticked, setTicked] = useState<Set<number>>(new Set());
   const { key, renew } = useIdempotencyKey();
   const applied = run.status === "applied";
-  const rows = rowsFor(run.rows, filter);
+  const rows = rowsFor(run.rows, filter).filter((r) => !narrowed || !only || only.test(r));
   const creating = toCreate(run, ticked);
 
   const tick = (n: number, on: boolean) =>
@@ -171,7 +186,7 @@ export function ImportRunView<R extends ImportRow>({
       {applied ? (
         <p className="rounded-control bg-success-50 px-4 py-3 text-sm text-success" role="status">
           <Check aria-hidden className="mr-1 inline size-4" />
-          {count(run.counts.created ?? 0, words)} created, {run.counts.skipped ?? 0}{" "}
+          {count(run.counts.created ?? 0, words)} {verb.done}, {run.counts.skipped ?? 0}{" "}
           {run.counts.skipped === 1 ? "row" : "rows"} left out.
         </p>
       ) : null}
@@ -196,7 +211,7 @@ export function ImportRunView<R extends ImportRow>({
       </details>
 
       <div role="group" aria-label="Show rows" className="flex flex-wrap gap-2">
-        {rowFilters(words.existing).map((f) => (
+        {rowFilters(words.existing, words.confirm?.filter).map((f) => (
           <button
             key={f.value}
             type="button"
@@ -212,6 +227,17 @@ export function ImportRunView<R extends ImportRow>({
             {f.label} <span className="font-bold">{filterCount(run, f.value)}</span>
           </button>
         ))}
+        {only && (
+          <label className="ml-auto flex items-center gap-2 text-sm font-semibold">
+            <input
+              type="checkbox"
+              className="size-4 accent-brand-600"
+              checked={narrowed}
+              onChange={(e) => setNarrowed(e.target.checked)}
+            />
+            {only.label} ({run.rows.filter(only.test).length})
+          </label>
+        )}
       </div>
 
       {rows.length === 0 ? (
@@ -234,8 +260,9 @@ export function ImportRunView<R extends ImportRow>({
               <ErrorNotice error={apply.error} friendly={words.errors} className="self-stretch" />
             )}
             <p className="text-sm text-ink-subtle">
-              {count(creating, words)} will be created. Rows with errors and rows{" "}
-              {words.existing.toLowerCase().replace("medina", "Medina")} are left out.
+              {count(creating, words)} will be {verb.done}.{" "}
+              {words.leftOut ??
+                `Rows with errors and rows ${words.existing.toLowerCase().replace("medina", "Medina")} are left out.`}
             </p>
             <button
               type="button"
@@ -243,7 +270,7 @@ export function ImportRunView<R extends ImportRow>({
               disabled={creating === 0 || apply.isPending}
               onClick={submit}
             >
-              {apply.isPending ? <Spinner /> : <Check aria-hidden className="size-4" />} Create{" "}
+              {apply.isPending ? <Spinner /> : <Check aria-hidden className="size-4" />} {verb.act}{" "}
               {count(creating, words)}
             </button>
           </div>
@@ -269,7 +296,9 @@ export function ImportRowItem({
   detail,
   created,
   existing,
-  candidates,
+  candidates = [],
+  why = [],
+  note,
 }: {
   words: ImportWords;
   r: ImportRow;
@@ -279,9 +308,13 @@ export function ImportRowItem({
   /** Links, when there is something to link to. */
   created?: ReactNode;
   existing?: ReactNode;
-  candidates: ReactNode[];
+  candidates?: ReactNode[];
+  /** Other reasons the row waits for a tick. */
+  why?: string[];
+  /** Why the row will be left out. */
+  note?: string | null;
 }) {
-  const status = rowStatus(r.status, words.existing);
+  const status = rowStatus(r.status, words.existing, words.confirm?.status);
   return (
     <li className="flex flex-col gap-1.5 px-4 py-3" aria-label={`Row ${r.row}: ${rowName(r)}`}>
       <div className="flex flex-wrap items-center gap-2">
@@ -313,7 +346,15 @@ export function ImportRowItem({
           ))}
         </ul>
       )}
+      {why.length > 0 && (
+        <ul className="list-disc pl-5 text-sm text-warning">
+          {why.map((w) => (
+            <li key={w}>{w}</li>
+          ))}
+        </ul>
+      )}
       {r.notes.length > 0 && <p className="text-xs text-ink-subtle">{r.notes.join(" · ")}</p>}
+      {note && <p className="text-sm text-ink-subtle">Left out: {note}</p>}
       {r.outcome?.kind === "skipped" && r.outcome.reason && (
         <p className="text-sm text-ink-subtle">Left out: {r.outcome.reason}</p>
       )}
@@ -325,7 +366,7 @@ export function ImportRowItem({
             checked={tick.ticked}
             onChange={(e) => tick.onTick?.(e.target.checked)}
           />
-          A different {words.one}: create it
+          {words.confirm?.tick ?? `A different ${words.one}: create it`}
         </label>
       )}
     </li>
@@ -335,10 +376,13 @@ export function ImportRowItem({
 export function ImportRuns({
   runs,
   current,
+  created = "Created",
   link,
 }: {
   runs: UseQueryResult<{ items: ImportSummary[] }, ApiError>;
   current?: string;
+  /** Heading of the count applied. */
+  created?: string;
   /** A link opening the run. */
   link: (r: ImportSummary) => ReactNode;
 }) {
@@ -361,7 +405,7 @@ export function ImportRuns({
                 <th className="px-3 py-2 font-semibold">File</th>
                 <th className="px-3 py-2 font-semibold">Status</th>
                 <th className="px-3 py-2 text-right font-semibold">Rows</th>
-                <th className="px-3 py-2 text-right font-semibold">Created</th>
+                <th className="px-3 py-2 text-right font-semibold">{created}</th>
                 <th className="px-3 py-2 font-semibold">Checked</th>
               </tr>
             </thead>

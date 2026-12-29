@@ -36,7 +36,7 @@ fn user_status(raw: &str) -> AppResult<UserStatus> {
     }
 }
 
-fn membership_status(raw: &str) -> AppResult<MembershipStatus> {
+pub(super) fn membership_status(raw: &str) -> AppResult<MembershipStatus> {
     match raw {
         "active" => Ok(MembershipStatus::Active),
         "suspended" => Ok(MembershipStatus::Suspended),
@@ -373,6 +373,76 @@ impl PgDirectory {
     }
 }
 
+/// Creates the user if the email is new, then the membership with its roles and branches, and
+/// the audit event, inside the caller's transaction. `import_run` is the list import it came
+/// from, if one.
+pub(super) async fn insert_invitation(
+    conn: &mut PgConnection,
+    meta: &CommandMeta,
+    invite: &InviteMember,
+    import_run: Option<Uuid>,
+) -> AppResult<UserId> {
+    let org = meta.organization_id;
+    validate_access(&mut *conn, org, &invite.access).await?;
+
+    sqlx::query(
+        "INSERT INTO users (id, email, display_name, status) VALUES ($1, $2, $3, 'invited')
+         ON CONFLICT ((lower(email))) DO NOTHING",
+    )
+    .bind(UserId::new().as_uuid())
+    .bind(&invite.email)
+    .bind(&invite.display_name)
+    .execute(&mut *conn)
+    .await
+    .map_err(db)?;
+    let user_id: Uuid = sqlx::query_scalar("SELECT id FROM users WHERE lower(email) = lower($1)")
+        .bind(&invite.email)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(db)?;
+
+    let membership = MembershipId::new();
+    sqlx::query(
+        "INSERT INTO memberships (id, organization_id, user_id, all_branches) VALUES ($1, $2, $3, $4)",
+    )
+    .bind(membership.as_uuid())
+    .bind(org.as_uuid())
+    .bind(user_id)
+    .bind(invite.access.all_branches)
+    .execute(&mut *conn)
+    .await
+    .map_err(|e| match constraint(&e) {
+        Some((c, _)) if c == UNIQUE_VIOLATION => AppError::Duplicate {
+            code: "ALREADY_MEMBER",
+            message: format!("{} is already a member of this organization", invite.email),
+        },
+        _ => db(e),
+    })?;
+    write_access(&mut *conn, org, membership, &invite.access).await?;
+
+    let mut changes = json!({"after": {
+        "email": invite.email,
+        "display_name": invite.display_name,
+        "access": access_audit(&invite.access.roles, invite.access.all_branches, &invite.access.branch_ids),
+    }});
+    if let Some(run) = import_run {
+        changes["import_run_id"] = json!(run);
+    }
+    audit_meta(
+        &mut *conn,
+        meta,
+        AuditEntry {
+            action: "identity.member.invited",
+            object_type: "user",
+            object_id: Some(user_id),
+            reason: None,
+            changes,
+        },
+    )
+    .await?;
+    Ok(UserId::from_uuid(user_id))
+}
+
 impl IdentityStore for PgDirectory {
     async fn resolve_account(&self, token: &VerifiedToken) -> AppResult<Option<AccountRecord>> {
         if let Some(account) = self.find_account(token).await? {
@@ -517,61 +587,8 @@ impl IdentityStore for PgDirectory {
         if let Claim::Replay(member) = claim(&mut tx, meta, SCOPE).await? {
             return Ok(member);
         }
-        validate_access(&mut tx, org, &invite.access).await?;
-
-        sqlx::query(
-            "INSERT INTO users (id, email, display_name, status) VALUES ($1, $2, $3, 'invited')
-             ON CONFLICT ((lower(email))) DO NOTHING",
-        )
-        .bind(UserId::new().as_uuid())
-        .bind(&invite.email)
-        .bind(&invite.display_name)
-        .execute(&mut *tx)
-        .await
-        .map_err(db)?;
-        let user_id: Uuid =
-            sqlx::query_scalar("SELECT id FROM users WHERE lower(email) = lower($1)")
-                .bind(&invite.email)
-                .fetch_one(&mut *tx)
-                .await
-                .map_err(db)?;
-
-        let membership = MembershipId::new();
-        sqlx::query(
-            "INSERT INTO memberships (id, organization_id, user_id, all_branches) VALUES ($1, $2, $3, $4)",
-        )
-        .bind(membership.as_uuid())
-        .bind(org.as_uuid())
-        .bind(user_id)
-        .bind(invite.access.all_branches)
-        .execute(&mut *tx)
-        .await
-        .map_err(|e| match constraint(&e) {
-            Some((c, _)) if c == UNIQUE_VIOLATION => AppError::Duplicate {
-                code: "ALREADY_MEMBER",
-                message: format!("{} is already a member of this organization", invite.email),
-            },
-            _ => db(e),
-        })?;
-        write_access(&mut tx, org, membership, &invite.access).await?;
-
-        audit_meta(
-            &mut tx,
-            meta,
-            AuditEntry {
-                action: "identity.member.invited",
-                object_type: "user",
-                object_id: Some(user_id),
-                reason: None,
-                changes: json!({"after": {
-                    "email": invite.email,
-                    "display_name": invite.display_name,
-                    "access": access_audit(&invite.access.roles, invite.access.all_branches, &invite.access.branch_ids),
-                }}),
-            },
-        )
-        .await?;
-        let member = load_member(&mut tx, org, UserId::from_uuid(user_id))
+        let user_id = insert_invitation(&mut tx, meta, invite, None).await?;
+        let member = load_member(&mut tx, org, user_id)
             .await?
             .ok_or_else(|| AppError::internal("invited member not found"))?;
         complete(&mut tx, meta, SCOPE, &member).await?;

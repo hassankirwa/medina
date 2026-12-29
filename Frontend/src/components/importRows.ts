@@ -25,12 +25,16 @@ export type ImportSummary = Schemas["CustomerImportSummaryDto"];
 
 export type RowFilter = "all" | ImportRowStatus;
 
-/** `existing` is the screen's own words for a row already in Medina. */
-export function rowFilters(existing: string): Array<{ value: RowFilter; label: string }> {
+/** `existing` is the screen's own words for a row already in Medina, `confirm` for one that
+ * waits for a tick. */
+export function rowFilters(
+  existing: string,
+  confirm = "Possible duplicates",
+): Array<{ value: RowFilter; label: string }> {
   return [
     { value: "all", label: "All" },
     { value: "ok", label: "Ready" },
-    { value: "duplicate", label: "Possible duplicates" },
+    { value: "duplicate", label: confirm },
     { value: "existing", label: existing },
     { value: "error", label: "Errors" },
   ];
@@ -39,10 +43,11 @@ export function rowFilters(existing: string): Array<{ value: RowFilter; label: s
 export function rowStatus(
   status: ImportRowStatus,
   existing: string,
+  confirm = "Possible duplicate",
 ): { label: string; tone: string } {
   return {
     ok: { label: "Ready", tone: "bg-success-50 text-success" },
-    duplicate: { label: "Possible duplicate", tone: "bg-warning-50 text-warning" },
+    duplicate: { label: confirm, tone: "bg-warning-50 text-warning" },
     existing: { label: existing, tone: "bg-surface text-ink-subtle" },
     error: { label: "Error", tone: "bg-danger-50 text-danger" },
   }[status];

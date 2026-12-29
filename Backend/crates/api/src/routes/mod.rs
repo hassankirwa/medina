@@ -10,6 +10,7 @@ pub mod customer_imports;
 pub mod customer_payments;
 pub mod customers;
 pub mod delivery_runs;
+pub mod employee_imports;
 pub mod finance;
 pub mod finance_settings;
 pub mod goods_receipts;

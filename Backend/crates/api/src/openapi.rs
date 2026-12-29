@@ -7,12 +7,12 @@ use utoipa::{Modify, OpenApi};
 use crate::errors::ErrorBody;
 use crate::routes::{
     audit, branches, catalogue, collections, counts, credit, credit_notes, customer_hub,
-    customer_imports, customer_payments, customers, delivery_runs, finance, finance_settings,
-    goods_receipts, health, imports, invoices, me, month_end, opening_invoices, payables,
-    payment_runs, pick_lists, price_agreements, prices, pricing, products, purchase_orders,
-    receivables, sales_orders, search, statement_runs, statements, stock, supplier_bills,
-    supplier_imports, suppliers, tasks, telesales, transfers, users, vat_relief, warehouse,
-    write_offs,
+    customer_imports, customer_payments, customers, delivery_runs, employee_imports, finance,
+    finance_settings, goods_receipts, health, imports, invoices, me, month_end, opening_invoices,
+    payables, payment_runs, pick_lists, price_agreements, prices, pricing, products,
+    purchase_orders, receivables, sales_orders, search, statement_runs, statements, stock,
+    supplier_bills, supplier_imports, suppliers, tasks, telesales, transfers, users, vat_relief,
+    warehouse, write_offs,
 };
 
 struct BearerAuth;
@@ -39,6 +39,8 @@ impl Modify for BearerAuth {
         me::me, me::my_branches, me::select_working_branch, me::sign_out,
         branches::list, branches::create, branches::get, branches::update,
         branches::list_locations, branches::create_location,
+        employee_imports::check, employee_imports::list, employee_imports::get,
+        employee_imports::apply, employee_imports::template,
         users::roles, users::list, users::invite, users::get, users::set_access,
         users::suspend, users::reactivate, users::revoke_sessions,
         audit::list,

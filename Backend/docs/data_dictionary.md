@@ -465,9 +465,13 @@ Rows are never deleted.
 ### list_import_runs
 Migration `20261229000001_list_import_runs.sql` (plan `four_imports_plan`, section 4). One list file as checked and, once, as applied; `kind` says what it lists (`suppliers`; each new kind is added by its own migration). Suppliers: `POST /supplier-imports` needs `imports.stage` and `procurement.supplier.manage`; `POST /supplier-imports/{id}/apply` needs `imports.approve`. Written by `postgres/supplier_import.rs`; audit events `procurement.supplier.import_checked` and `.import_applied` (object `list_import_run`), and `procurement.supplier.created` with `import_run_id` per supplier; idempotency scope `procurement.supplier.import.apply`.
 
+Employees (`20261229000002_employee_imports.sql`, plan section 5): `POST /employee-imports` and `/{id}/apply` both need `identity.user.manage`. Written by `postgres/employee_import.rs`, on the shared `postgres/list_import.rs`; audit events `identity.member.import_checked` and `.import_applied`, and `identity.member.invited` with `import_run_id` per person; idempotency scope `users.import.apply`.
+
 The columns are those of `customer_import_runs`, with the same meaning, and `kind`. `guard_list_import_run`: an applied run never changes, and a run's kind, file and checker never do. A file is applied once per organization and kind (`list_import_runs_file_once`; `FILE_ALREADY_IMPORTED`). Never deleted.
 
 Applying checks every row again: ok rows and the duplicate rows (same `name_key` as a supplier or an earlier row) named in `confirm_rows` are created, with `synthetic` false; error rows and rows whose code is already a supplier's are skipped (updates are not imported). A row without a code gets the next free `SUP-0001` after every code in the file. Imports of one organization apply one at a time (advisory lock); a row named like a supplier added since the check is skipped.
+
+For employees, a `duplicate` row is one that waits for a tick, with its reasons in `confirm`: Director, Finance officer or System administrator, every branch, or a name already used. An `existing` row is left out, with the reason in `left_out`: the email has access already, or the person does not use the system. Applying invites the ok rows and the ticked ones, and never changes anyone's access. Phone, department, job title and the training answer stay in the run's rows; no profile holds them.
 
 ### supplier_contacts
 Up to 20 per supplier, by `position`: `name` (1-200), `role`, `phone` (digits, spaces, `( ) -`, leading `+`), `email`. Replaced as a set when the supplier is edited.

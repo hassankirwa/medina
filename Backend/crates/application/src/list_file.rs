@@ -1,10 +1,10 @@
-//! Reading a list file a client filled in (customers, suppliers): the first sheet, its first
+//! Reading a list file a client filled in (customers, suppliers, employees): the first sheet, its first
 //! row naming the columns, each matched to a field by the field's name or an alias.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::error::{AppError, AppResult};
-use crate::ports::customer_import::ImportColumn;
+use crate::ports::customer_import::{ImportColumn, ImportRowStatus};
 use crate::price_import::{MAX_IMPORT_BYTES, format_of, read_cells, squash};
 
 /// Most data rows a file may have.
@@ -133,6 +133,19 @@ pub(crate) fn is_example(code: &str) -> bool {
         rest.chars()
             .all(|c| c.is_ascii_digit() || matches!(c, ' ' | '-' | '_'))
     })
+}
+
+/// The rows named in `confirmed` that are not waiting to be confirmed, as a list to show.
+pub(crate) fn unknown_confirmations(
+    rows: impl Iterator<Item = (u32, ImportRowStatus)>,
+    confirmed: &BTreeSet<u32>,
+) -> Option<String> {
+    let waiting: BTreeSet<u32> = rows
+        .filter(|(_, s)| *s == ImportRowStatus::Duplicate)
+        .map(|(n, _)| n)
+        .collect();
+    let unknown: Vec<String> = confirmed.difference(&waiting).map(u32::to_string).collect();
+    (!unknown.is_empty()).then(|| unknown.join(", "))
 }
 
 /// Several phone numbers in one cell, as the templates say to write them.

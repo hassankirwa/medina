@@ -817,6 +817,21 @@ Medina fills in one Excel file per list: products, suppliers, customers and empl
 - **One screen, two lists:** the upload box, the rows and the past imports are shared by the customer and supplier screens; each gives its own words and links. The buyer checks a file and a head of branch loads it. A head cannot see Procurement, so the page opens for them from the link of the checked file.
   > **Code:** `Frontend/src/components/ListImport.tsx` and `Frontend/src/features/procurement/SupplierImportPage.tsx`. **Tests:** `supplierImport.test.tsx` and the browser test `suppliers-import.spec.ts`.
 
+# Part 17: Importing employees from a file
+
+## The big picture
+
+People were added to Medina one invitation at a time. Braison added an import that reads the employee template and invites everyone in it, each with a role and a branch. It works like the supplier import: check first, nothing happens, then load. The difference is what a mistake costs: a wrong cell here gives someone access they should not have.
+
+- **Wide access needs a tick:** a Director, Finance officer or System administrator, and anyone with "All branches", is left out unless the administrator ticks that row. So is a name that is already in Medina or twice in the file.
+  > **Code:** the rules are in `crates/application/src/employee_import.rs`. **Tests:** `people_are_invited_from_a_file_and_sign_in` ticks the director, leaves the finance officer, and checks that only the director is invited.
+- **Nobody's access is changed:** an email that is already in Medina is left out, even if the file gives another role. People marked "Does not use the system" are left out and counted.
+  > **Code:** the same file, and `insert_invitation` in `crates/infrastructure/src/postgres/identity.rs`, which the single invitation uses too. **Tests:** the same test lists a current member with a bigger role and checks they are left out.
+- **All or nothing:** the whole file is one database transaction, and only people who may invite users can check or load a file.
+  > **Code:** `crates/infrastructure/src/postgres/employee_import.rs`. Saving, listing and finishing an import is shared with suppliers in `list_import.rs`. **Tests:** the other tests in `tests/e2e/tests/employee_import.rs` cover a failure part way, two files at once, every role in the template, and the wrong role or organization.
+- **An invitation is not a login:** each person still needs a Keycloak account with the same email. The page says so.
+  > **Code:** `Frontend/src/features/users/EmployeeImportPage.tsx`, opened from User Administration, with a filter for people joining the January training. **Tests:** `employeeImport.test.tsx` and the browser test `employees-import.spec.ts`.
+
 # Key concepts
 
 ### From 2a

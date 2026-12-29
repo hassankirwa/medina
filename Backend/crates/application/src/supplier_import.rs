@@ -19,7 +19,9 @@ use sha2::{Digest, Sha256};
 use crate::context::{IdempotencyKey, Page, Paged};
 use crate::error::{AppError, AppResult};
 use crate::identity::Principal;
-use crate::list_file::{EXAMPLE_ROW, ListShape, Values, is_example, phones, read_list};
+use crate::list_file::{
+    EXAMPLE_ROW, ListShape, Values, is_example, phones, read_list, unknown_confirmations,
+};
 use crate::ports::customer_import::{ImportRowStatus, ImportRunStatus, RowError};
 use crate::ports::supplier_import::{
     ImportedSupplier, KnownSupplier, NewSupplierImport, SupplierApplyAction, SupplierImportRow,
@@ -378,22 +380,12 @@ pub async fn apply_import<S: SupplierImportStore>(
         return store.apply_supplier_import(&meta, id, &[], &[]).await;
     }
     let confirmed: BTreeSet<u32> = confirmed.iter().copied().collect();
-    let unknown: Vec<String> = confirmed
-        .iter()
-        .filter(|n| {
-            !run.rows
-                .iter()
-                .any(|r| r.row == **n && r.status == ImportRowStatus::Duplicate)
-        })
-        .map(u32::to_string)
-        .collect();
-    if !unknown.is_empty() {
+    if let Some(rows) =
+        unknown_confirmations(run.rows.iter().map(|r| (r.row, r.status)), &confirmed)
+    {
         return Err(AppError::field(
             "confirm_rows",
-            format!(
-                "rows {} are not possible duplicates of this run",
-                unknown.join(", ")
-            ),
+            format!("rows {rows} are not possible duplicates of this run"),
         ));
     }
     let skip = |reason: String| SupplierApplyAction::Skip { reason };

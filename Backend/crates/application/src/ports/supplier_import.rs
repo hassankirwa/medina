@@ -5,14 +5,12 @@ use medina_domain::organization::Code;
 use medina_domain::procurement::Contact;
 use medina_domain::shared::ids::{ListImportRunId, OrganizationId, SupplierId};
 use serde::{Deserialize, Serialize};
-use time::OffsetDateTime;
 
 use crate::context::{CommandMeta, Page, Paged};
 use crate::error::AppResult;
 use crate::list_file::Values;
-use crate::ports::customer_import::{
-    ImportColumn, ImportCounts, ImportRowStatus, ImportRunStatus, RowError,
-};
+use crate::ports::customer_import::{ImportRowStatus, RowError};
+use crate::ports::list_import::{ListRow, ListRun, ListRunSummary, NewListRun};
 
 /// A supplier already in Medina that a row is, or may be.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -56,46 +54,15 @@ pub struct SupplierImportRow {
     pub outcome: Option<SupplierRowOutcome>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SupplierImportRun {
-    pub id: ListImportRunId,
-    pub file_name: String,
-    pub file_sha256: String,
-    pub sheet: Option<String>,
-    pub status: ImportRunStatus,
-    pub columns: Vec<ImportColumn>,
-    pub rows: Vec<SupplierImportRow>,
-    pub counts: ImportCounts,
-    pub checked_by_name: String,
-    #[serde(with = "time::serde::rfc3339")]
-    pub checked_at: OffsetDateTime,
-    pub applied_by_name: Option<String>,
-    #[serde(with = "time::serde::rfc3339::option")]
-    pub applied_at: Option<OffsetDateTime>,
+impl ListRow for SupplierImportRow {
+    fn status(&self) -> ImportRowStatus {
+        self.status
+    }
 }
 
-/// A run without its rows, for the history list.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SupplierImportSummary {
-    pub id: ListImportRunId,
-    pub file_name: String,
-    pub status: ImportRunStatus,
-    pub counts: ImportCounts,
-    pub checked_by_name: String,
-    pub checked_at: OffsetDateTime,
-    pub applied_by_name: Option<String>,
-    pub applied_at: Option<OffsetDateTime>,
-}
-
-/// A checked file to keep.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct NewSupplierImport {
-    pub file_name: String,
-    pub file_sha256: String,
-    pub sheet: Option<String>,
-    pub columns: Vec<ImportColumn>,
-    pub rows: Vec<SupplierImportRow>,
-}
+pub type SupplierImportRun = ListRun<SupplierImportRow>;
+pub type SupplierImportSummary = ListRunSummary;
+pub type NewSupplierImport = NewListRun<SupplierImportRow>;
 
 /// A supplier a row describes.
 #[derive(Debug, Clone, PartialEq, Eq)]

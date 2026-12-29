@@ -5990,6 +5990,327 @@
         ]
       }
     },
+    "/api/v1/employee-imports": {
+      "get": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Employee imports, newest first. Requires `identity.user.manage`.",
+        "operationId": "list_employee_imports",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1-200, default 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmployeeImportPage"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Reads an employee list file (the body: .xlsx, .xls or UTF-8 .csv, up to 10 MiB and 5,000\nrows), checks every row and keeps the check as a run: ok; `duplicate`, to be confirmed\n(wide access, or a name already used); `existing`, left out (has access, or does not use\nthe system); or error. Nobody is invited until the run is applied. Requires\n`identity.user.manage`.",
+        "operationId": "check_employee_import",
+        "parameters": [
+          {
+            "name": "file_name",
+            "in": "query",
+            "description": "The file's name: `.xlsx`, `.xls` or `.csv` decides how it is read.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "employees.xlsx"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmployeeImportDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Over 10 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `file_name`, `file` (unreadable, empty, too many rows) or `columns.name` when no column is the name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/employee-imports/template": {
+      "get": {
+        "tags": [
+          "users"
+        ],
+        "summary": "A CSV with the columns an import reads and one example row, which an import refuses.\nRequires `identity.user.manage`.",
+        "operationId": "employee_import_template",
+        "responses": {
+          "200": {
+            "description": "The template (.csv)",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/employee-imports/{import_id}": {
+      "get": {
+        "tags": [
+          "users"
+        ],
+        "summary": "One employee import with every row and, once applied, what became of each.",
+        "operationId": "get_employee_import",
+        "parameters": [
+          {
+            "name": "import_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmployeeImportDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/employee-imports/{import_id}/apply": {
+      "post": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Applies a checked import in one transaction: every row is checked again, then the ok rows\nand those named in `confirm_rows` are invited, each with the role and branch of the row.\nThey gain access at their first Keycloak sign-in with that verified email. Someone who has\naccess is never changed. Applying an applied import returns it unchanged. Requires\n`identity.user.manage` and an `Idempotency-Key`.",
+        "operationId": "apply_employee_import",
+        "parameters": [
+          {
+            "name": "import_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyEmployeeImportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmployeeImportDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "FILE_ALREADY_IMPORTED (another import of the same file was applied), ALREADY_MEMBER (someone was invited meanwhile: try again) or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `confirm_rows` naming a row that is not waiting to be confirmed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/finance/accounts": {
       "get": {
         "tags": [
@@ -26219,6 +26540,20 @@
           }
         }
       },
+      "ApplyEmployeeImportRequest": {
+        "type": "object",
+        "properties": {
+          "confirm_rows": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            },
+            "description": "Row numbers of the `duplicate` rows the person confirmed."
+          }
+        }
+      },
       "ApplySupplierImportRequest": {
         "type": "object",
         "properties": {
@@ -34082,6 +34417,191 @@
               "string",
               "null"
             ]
+          }
+        }
+      },
+      "EmployeeImportDto": {
+        "type": "object",
+        "description": "An employee list file as checked, with every row; applied or not.",
+        "required": [
+          "id",
+          "file_name",
+          "status",
+          "columns",
+          "rows",
+          "counts",
+          "checked_by_name",
+          "checked_at"
+        ],
+        "properties": {
+          "applied_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "applied_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "checked_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "checked_by_name": {
+            "type": "string"
+          },
+          "columns": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomerImportColumnDto"
+            }
+          },
+          "counts": {
+            "$ref": "#/components/schemas/CustomerImportCountsDto"
+          },
+          "file_name": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EmployeeImportRowDto"
+            }
+          },
+          "sheet": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/CustomerImportStatusDto"
+          }
+        }
+      },
+      "EmployeeImportOutcomeDto": {
+        "type": "object",
+        "description": "What applying did with the row.",
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/CustomerImportOutcomeKindDto",
+            "description": "`created`: invited."
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the row was left out."
+          },
+          "user_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "EmployeeImportPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SupplierImportSummaryDto"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "EmployeeImportRowDto": {
+        "type": "object",
+        "required": [
+          "row",
+          "values",
+          "status",
+          "errors",
+          "notes",
+          "confirm"
+        ],
+        "properties": {
+          "confirm": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Why the row must be confirmed: wide access, or a name already used."
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomerImportRowErrorDto"
+            }
+          },
+          "left_out": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the row is left out: the person has access, or does not use the system."
+          },
+          "notes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "outcome": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EmployeeImportOutcomeDto",
+                "description": "Once applied."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "row": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The row's number in the file (the header is row 1).",
+            "minimum": 0
+          },
+          "status": {
+            "$ref": "#/components/schemas/CustomerImportRowStatusDto",
+            "description": "`duplicate`: invited only when confirmed (see `confirm`). `existing`: left out (see\n`left_out`)."
+          },
+          "values": {
+            "type": "object",
+            "description": "The values read, by field, as typed.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
           }
         }
       },

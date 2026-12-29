@@ -1,6 +1,6 @@
 # Plan: imports for the four Medina templates
 
-Written 29 Dec 2026. Status: **steps 1 and 2 (customers, suppliers) built on branch `template-imports`, not merged; employees and products not started.** Templates are in `templates/`.
+Written 29 Dec 2026. Status: **steps 1 and 2 (customers, suppliers) built on branch `template-imports` and step 3 (employees) on `employee-import`, not merged; products not started.** Templates are in `templates/`.
 
 **Goal:** Medina fills in four Excel files, someone uploads each one, sees every problem row by row, and a person with approval rights loads it. No retyping, no renaming of columns.
 
@@ -10,7 +10,7 @@ Written 29 Dec 2026. Status: **steps 1 and 2 (customers, suppliers) built on bra
 | --- | --- | --- |
 | Customers | Works, with the example row refused | Done |
 | Suppliers | Works: "Import" on the Suppliers page | Done |
-| Employees | None. One invitation at a time | New import, medium |
+| Employees | Works: "Import employees" in User Administration | Done |
 | Products | One exists, but it is CSV only, wants other column names, and ignores codes, packs, prices, VAT and supplier | Large |
 
 ## 2. Rules for all four
@@ -57,12 +57,14 @@ These copy how the customer import already works.
 | Full name, Email | The invitation. An email already in the system is skipped |
 | Branch | Branch access. "All branches" gives every branch, including future ones |
 | Role in the system | One of the 12 roles, matched by name. "Does not use the system" is skipped and counted |
-| Phone, Department, Job title | **Nowhere to store them today.** See decision 2 |
+| Phone, Department, Job title | Kept with the import only; a profile has nowhere for them. See decision 2 |
 | Joining the January training? | Shown on the check screen as a filter, so trainees can be loaded first |
 
 - The roles guide on the right of the sheet must be ignored: a row with nothing in the employee columns is blank, even if the guide has text there.
 - **Who:** `identity.user.manage`, as for a single invitation.
 - Rows giving Director, Finance officer or System administrator are listed separately, and the person must tick them. One wrong cell must not hand out full access.
+- Any row with "All branches", and a name already in the system or earlier in the file, needs a tick too.
+- Branches are matched by name, never by code.
 - **Loading does not create a login.** It creates the invitation. Each person still needs a Keycloak account with the same, verified email. For the first trainees these can be made by hand; Hassan should say how it is done on UAT.
 
 ## 6. Products (large change)

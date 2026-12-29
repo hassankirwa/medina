@@ -1,15 +1,20 @@
-//! Catalogue import home (Appendix A.5 "Import: upload"): stage a CSV and see past
+//! Catalogue import home (Appendix A.5 "Import: upload"): stage a file and see past
 //! runs. The same file again opens the run it made the first time.
 
 import { Link, useNavigate } from "@tanstack/react-router";
-import { ChevronRight, FileUp, Shapes } from "lucide-react";
+import { ChevronRight, Download, FileUp, Shapes } from "lucide-react";
 import { useRef, useState, type FormEvent } from "react";
 import { ErrorNotice } from "../../components/ErrorNotice";
 import { SelectField } from "../../components/Form";
 import { Spinner } from "../../components/Spinner";
 import { StatusScreen } from "../../components/StatusScreen";
 import { useCatalogueAccess } from "./access";
-import { useImportRuns, useStageFile, type ImportKind } from "./importApi";
+import {
+  useDownloadProductTemplate,
+  useImportRuns,
+  useStageFile,
+  type ImportKind,
+} from "./importApi";
 import { KIND_LABEL, RUN_STATUS_LABEL } from "./importLabels";
 import { formatDateTime, formatQty } from "./labels";
 import { Loading, NoAccess, ProductsShell } from "./ProductsShell";
@@ -35,8 +40,8 @@ function ImportHome() {
         <div>
           <h1 className="text-3xl font-extrabold tracking-tight">Import</h1>
           <p className="mt-1">
-            Bring the legacy product list in as catalogue drafts. Nothing is guessed: rows with
-            missing or vague details stay in review.
+            Bring products in from a file as catalogue drafts. Nothing is guessed: rows with missing
+            or vague details stay in review.
           </p>
         </div>
         <Link to="/products/import/mappings" className="btn btn-outline">
@@ -49,11 +54,22 @@ function ImportHome() {
   );
 }
 
+/** What a file of each kind must look like. */
+const KIND_HINT: Record<ImportKind, string> = {
+  product_template:
+    "The filled-in product template, Excel or CSV, up to 10 MB: one row for each product and pack. Load the supplier list first, so each item finds its main supplier. Prices and VAT stay with the file; they are not loaded yet.",
+  catalogue_list:
+    "A CSV with a header row (save Excel files as “CSV UTF-8” first), up to 20 MB, with the columns Product, Generic name, Strength value, Strength unit and Dosage form; an ATC code column is optional.",
+  manufacturer_list:
+    "A CSV with a header row (save Excel files as “CSV UTF-8” first), up to 20 MB, with a code and a name for each manufacturer.",
+};
+
 function UploadCard() {
   const navigate = useNavigate();
   const stage = useStageFile();
+  const template = useDownloadProductTemplate();
   const input = useRef<HTMLInputElement>(null);
-  const [kind, setKind] = useState<ImportKind>("catalogue_list");
+  const [kind, setKind] = useState<ImportKind>("product_template");
   const [file, setFile] = useState<File | null>(null);
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -70,30 +86,46 @@ function UploadCard() {
       },
     );
   };
+  const isTemplate = kind === "product_template";
   return (
     <form onSubmit={submit} className="glass px-5 py-6 sm:px-8">
-      <h2 className="text-xl font-bold">Upload a file</h2>
-      <p className="mt-1 text-sm">
-        A CSV with a header row (save Excel files as “CSV UTF-8” first), up to 20 MB. A product list
-        needs the columns Product, Generic name, Strength value, Strength unit and Dosage form; an
-        ATC code column is optional.
-      </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <h2 className="text-xl font-bold">Upload a file</h2>
+        {isTemplate && (
+          <button
+            type="button"
+            className="btn btn-outline"
+            disabled={template.isPending}
+            onClick={() => template.mutate()}
+          >
+            <Download aria-hidden className="size-4" /> Download template
+          </button>
+        )}
+      </div>
+      <p className="mt-1 text-sm">{KIND_HINT[kind]}</p>
+      {template.error && <ErrorNotice error={template.error} className="mt-4" />}
       <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-[14rem_minmax(0,1fr)] sm:items-end">
         <SelectField
           label="File holds"
           value={kind}
-          onChange={(v) => setKind(v as ImportKind)}
+          onChange={(v) => {
+            setKind(v as ImportKind);
+            // The file chosen for one kind may not be one the other takes.
+            setFile(null);
+            if (input.current) input.current.value = "";
+            stage.reset();
+          }}
           options={Object.entries(KIND_LABEL).map(([value, label]) => ({ value, label }))}
         />
         <div className="flex flex-col gap-1.5">
           <label htmlFor="import-file" className="text-sm font-semibold text-ink">
-            CSV file
+            {isTemplate ? "Excel or CSV file" : "CSV file"}
           </label>
           <input
             id="import-file"
             ref={input}
             type="file"
-            accept=".csv,text/csv"
+            accept={isTemplate ? ".xlsx,.xls,.csv" : ".csv,text/csv"}
             onChange={(e) => setFile(e.target.files?.[0] ?? null)}
             className="min-h-11 w-full min-w-0 rounded-control border border-dashed border-brand-300 bg-white/80 px-3 py-2 text-sm file:mr-3 file:rounded-full file:border-0 file:bg-brand-50 file:px-3 file:py-1.5 file:font-semibold file:text-brand-700"
           />

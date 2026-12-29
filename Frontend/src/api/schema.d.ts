@@ -2983,10 +2983,11 @@ export interface paths {
     get: operations["list_import_runs"];
     put?: never;
     /**
-     * Stage a CSV file: every row kept as read, nothing parsed yet. Requires `imports.stage`.
-     *     The body is the file itself (UTF-8 CSV with a header row, up to 20 MiB and 50,000
-     *     rows); Excel files must be saved as "CSV UTF-8" first. The same file again returns the
-     *     run it made the first time (200) and writes nothing.
+     * Stage a file: every row kept as read, nothing parsed yet. Requires `imports.stage`. The
+     *     body is the file itself, with a header row and up to 50,000 rows. The product template
+     *     may be Excel or CSV, as `file_name` says (up to 10 MiB); the other lists are UTF-8 CSV
+     *     (up to 20 MiB). The same file again returns the run it made the first time (200) and
+     *     writes nothing.
      */
     post: operations["stage"];
     delete?: never;
@@ -3027,6 +3028,26 @@ export interface paths {
     put?: never;
     /** Approve or retire a mapping. Requires `imports.approve`. */
     post: operations["review_mapping"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/imports/product-template": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The product template as CSV: its columns and an example row, which an import refuses.
+     *     Requires `imports.stage`.
+     */
+    get: operations["product_import_template"];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -3121,7 +3142,7 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * A run's draft, submit and approve steps, newest first: a client that lost track of a
+     * A run's draft, submit, approve and link steps, newest first: a client that lost track of a
      *     step finds it here. Requires `imports.stage`.
      */
     get: operations["list_steps"];
@@ -3167,6 +3188,10 @@ export interface paths {
      *     flag, a parent not approved, its own maker approving, the wrong status) is left as it
      *     was and listed in `left_out`; settle it and ask for the step again. Records already
      *     past the step are counted in `already`.
+     * @description `link` (product template only) adds each approved stock item to the supplier its row
+     *     names, preferred unless another supplier is; its result is in `link_summary`, with the
+     *     rows it could not link in `not_linked`. It may be asked for again: links already there
+     *     are left alone.
      */
     post: operations["batch"];
     delete?: never;
@@ -6388,7 +6413,7 @@ export interface components {
      * @description A batch step over a drafted run's records.
      * @enum {string}
      */
-    BatchStep: "submit" | "approve";
+    BatchStep: "submit" | "approve" | "link";
     BatchStepRequest: Record<string, never>;
     /** @description One batch at one location. */
     BatchStockDto: {
@@ -8783,13 +8808,13 @@ export interface components {
       | components["schemas"]["BarcodeRequest"]
       | components["schemas"]["AliasRequest"];
     DraftSummaryDto: {
-      /** @description New drafts by kind, ingredients and formulations included. */
+      /** @description New drafts by kind, everything a row needed included. */
       created: {
         [key: string]: number;
       };
       /**
        * Format: int64
-       * @description Rows whose own record (manufacturer or product) is a new draft.
+       * @description Rows whose own record (manufacturer, product or stock item) is a new draft.
        */
       drafted: number;
       /**
@@ -9551,7 +9576,7 @@ export interface components {
      * @description What a file holds.
      * @enum {string}
      */
-    ImportKindDto: "catalogue_list" | "manufacturer_list";
+    ImportKindDto: "catalogue_list" | "manufacturer_list" | "product_template";
     ImportLimitSkippedDto: {
       customer_code: string;
       reason: string;
@@ -9565,8 +9590,8 @@ export interface components {
     };
     ImportRowDto: {
       /**
-       * @description What the row was read as (`kind`: `medicine`, `device`, `other` or
-       *     `manufacturer`), when it was read completely.
+       * @description What the row was read as (`kind`: `medicine`, `device`, `other`, `manufacturer` or
+       *     `item`), when it was read completely.
        */
       candidate?: Record<string, never> | null;
       /** @description Cells as read, in header order. */
@@ -9630,7 +9655,7 @@ export interface components {
     /** @enum {string} */
     ImportRunStatusDto: "staged" | "parsed" | "drafted";
     /**
-     * @description A draft, submit or approve step: poll `GET /api/v1/imports/{run_id}/steps/{id}` until
+     * @description A draft, submit, approve or link step: poll `GET /api/v1/imports/{run_id}/steps/{id}` until
      *     it is no longer `queued`.
      */
     ImportStepDto: {
@@ -9641,6 +9666,7 @@ export interface components {
       finished_at?: string | null;
       /** Format: uuid */
       id: string;
+      link_summary?: components["schemas"]["LinkSummaryDto"] | null;
       /** Format: date-time */
       requested_at: string;
       /**
@@ -9657,7 +9683,7 @@ export interface components {
      * @description A long step over a run, run in the background.
      * @enum {string}
      */
-    ImportStepKindDto: "draft" | "submit" | "approve";
+    ImportStepKindDto: "draft" | "submit" | "approve" | "link";
     ImportStepPage: {
       items: components["schemas"]["ImportStepDto"][];
       /**
@@ -10152,6 +10178,22 @@ export interface components {
       /** Format: int64 */
       refused?: number;
     };
+    LinkSummaryDto: {
+      /**
+       * Format: int64
+       * @description The supplier already had the item.
+       */
+      already: number;
+      /** Format: int64 */
+      linked: number;
+      /** @description Rows left as they were, in file order. */
+      not_linked: components["schemas"]["NotLinkedDto"][];
+      /**
+       * Format: int64
+       * @description Rows that name no supplier.
+       */
+      without_supplier: number;
+    };
     LiveResponse: {
       /** @description Always `ok` when the process can answer. */
       status: string;
@@ -10476,6 +10518,26 @@ export interface components {
       /** Format: date-time */
       due_at: string;
       reason: string;
+    };
+    /** @description A row whose stock item was not linked to its supplier. */
+    NotLinkedDto: {
+      /** @description The item's code in the file. */
+      code: string;
+      /**
+       * Format: int32
+       * @description File line of the row.
+       */
+      line: number;
+      message: string;
+      /**
+       * @description `SUPPLIER_NOT_FOUND`, `SUPPLIER_AMBIGUOUS`, `SUPPLIER_INACTIVE`, `UNVERIFIED_SKU` or
+       *     `INVALID_UOM`.
+       */
+      reason: string;
+      /** Format: int32 */
+      row_number: number;
+      /** @description The supplier as the row names it. */
+      supplier: string;
     };
     NoteRequest: {
       body: string;
@@ -24688,7 +24750,7 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "text/csv": string;
+        "application/octet-stream": number[];
       };
     };
     responses: {
@@ -24711,6 +24773,15 @@ export interface operations {
         };
       };
       403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description MISSING_COLUMNS: the product template lacks a needed column */
+      409: {
         headers: {
           [name: string]: unknown;
         };
@@ -24874,6 +24945,34 @@ export interface operations {
       };
       /** @description VERSION_CONFLICT or INVALID_STATE */
       409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  product_import_template: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The template (.csv) */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "text/csv": number[];
+        };
+      };
+      403: {
         headers: {
           [name: string]: unknown;
         };
@@ -25204,7 +25303,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorBody"];
         };
       };
-      /** @description INVALID_STATE (the run is not drafted), STEP_IN_PROGRESS or IDEMPOTENCY_CONFLICT */
+      /** @description INVALID_STATE (the run is not drafted, or names no suppliers to link), STEP_IN_PROGRESS or IDEMPOTENCY_CONFLICT */
       409: {
         headers: {
           [name: string]: unknown;

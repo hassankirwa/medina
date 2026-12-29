@@ -894,6 +894,7 @@ fn api_v1() -> Router<AppState> {
                 )),
         )
         // Static segments win over `{run_id}`.
+        .route("/imports/product-template", get(imports::product_template))
         .route(
             "/imports/form-mappings",
             get(imports::list_mappings).post(imports::propose_mapping),

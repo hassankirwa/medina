@@ -10,9 +10,9 @@ use std::collections::HashMap;
 use std::str::FromStr;
 
 use medina_application::catalogue::{
-    check_unit_factor, decide_base_unit_change, decide_resolution, decide_review,
-    duplicate_barcode, ensure_barcode_free, ensure_draft, ensure_same_unit, ensure_sku_takes_units,
-    invalid_uom,
+    base_unit_change_with_units, check_unit_factor, decide_base_unit_change, decide_resolution,
+    decide_review, duplicate_barcode, ensure_barcode_free, ensure_draft, ensure_same_unit,
+    ensure_sku_takes_units, invalid_uom,
 };
 use medina_application::context::{CommandMeta, Page, Paged};
 use medina_application::ports::catalogue::{
@@ -969,8 +969,17 @@ async fn write_sku(
     Ok(key)
 }
 
+/// Which SKU a unit may be written for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum UnitOf {
+    /// The rule for everyone: an approved SKU.
+    ApprovedSku,
+    /// An import's new SKU, still a draft, gets its unit with it.
+    NewDraftSku,
+}
+
 /// Locks the SKU (serializing version numbers per SKU) and applies the unit rules: an
-/// approved SKU, and 1 / 1 for the base unit's own row.
+/// approved SKU (or `sku`), and 1 / 1 for the base unit's own row.
 async fn write_sku_uom(
     conn: &mut PgConnection,
     org: OrganizationId,
@@ -978,6 +987,7 @@ async fn write_sku_uom(
     id: Uuid,
     new: &NewSkuUom,
     insert: bool,
+    sku: UnitOf,
 ) -> AppResult<()> {
     let (status, base_unit): (String, String) = sqlx::query_as(
         "SELECT status::text, base_unit FROM skus
@@ -989,7 +999,10 @@ async fn write_sku_uom(
     .await
     .map_err(db)?
     .ok_or(AppError::NotFound("sku"))?;
-    ensure_sku_takes_units(status.parse().map_err(corrupt)?)?;
+    let status: CatalogueStatus = status.parse().map_err(corrupt)?;
+    if !(sku == UnitOf::NewDraftSku && status == CatalogueStatus::Draft) {
+        ensure_sku_takes_units(status)?;
+    }
     check_unit_factor(base_unit == new.unit_code.as_str(), new.conversion)?;
     let sql = if insert {
         "INSERT INTO sku_uoms (id, organization_id, sku_id, unit_code, conversion_version,
@@ -1175,7 +1188,7 @@ async fn write_draft(
         }
         CatalogueDraft::Sku(new) => Some(write_sku(conn, org, actor, id, new, insert).await?),
         CatalogueDraft::SkuUom(new) => {
-            write_sku_uom(conn, org, actor, id, new, insert).await?;
+            write_sku_uom(conn, org, actor, id, new, insert, UnitOf::ApprovedSku).await?;
             None
         }
         CatalogueDraft::Barcode(new) => {
@@ -1191,7 +1204,7 @@ async fn write_draft(
 
 /// Inserts a draft made by `actor` inside the caller's transaction: duplicate flags on the
 /// new record and its `catalogue.<entity>.created` audit event, as the API's create does.
-pub(super) async fn insert_draft(
+async fn insert_draft(
     conn: &mut PgConnection,
     meta: &CommandMeta,
     actor: UserId,
@@ -1203,7 +1216,44 @@ pub(super) async fn insert_draft(
     if let Some(key) = write_draft(conn, org, actor, id, draft, true).await? {
         refresh_flags(conn, org, entity, id, &key).await?;
     }
-    let record = load_locked(conn, org, RecordRef::new(entity, id)).await?;
+    audit_created(conn, meta, entity, id).await
+}
+
+/// Inserts a draft of an import inside the caller's transaction, without looking for its
+/// twins: the import does that once for all it drafted, with [`flag_drafted`].
+pub(super) async fn insert_import_draft(
+    conn: &mut PgConnection,
+    meta: &CommandMeta,
+    actor: UserId,
+    draft: &CatalogueDraft,
+) -> AppResult<CatalogueRecord> {
+    let entity = draft.entity();
+    let id = Uuid::now_v7();
+    write_draft(conn, meta.organization_id, actor, id, draft, true).await?;
+    audit_created(conn, meta, entity, id).await
+}
+
+/// Inserts the unit an import drafts together with its new, still draft SKU, inside the
+/// caller's transaction. The SKU's base unit can no longer change (`update_draft`).
+pub(super) async fn insert_unit_of_new_sku(
+    conn: &mut PgConnection,
+    meta: &CommandMeta,
+    actor: UserId,
+    unit: &NewSkuUom,
+) -> AppResult<CatalogueRecord> {
+    let id = Uuid::now_v7();
+    let org = meta.organization_id;
+    write_sku_uom(conn, org, actor, id, unit, true, UnitOf::NewDraftSku).await?;
+    audit_created(conn, meta, CatalogueEntity::SkuUom, id).await
+}
+
+async fn audit_created(
+    conn: &mut PgConnection,
+    meta: &CommandMeta,
+    entity: CatalogueEntity,
+    id: Uuid,
+) -> AppResult<CatalogueRecord> {
+    let record = load_locked(conn, meta.organization_id, RecordRef::new(entity, id)).await?;
     audit_meta(
         conn,
         meta,
@@ -1316,6 +1366,86 @@ fn identity_lock_key(org: OrganizationId, entity: CatalogueEntity, key: &str) ->
     format!("catalogue-identity:{org}:{entity}:{key}")
 }
 
+/// Transaction-lock key for all identities of an organization. Whoever writes one record
+/// shares it; an import takes it alone, for the moment it looks for twins and commits.
+fn identities_lock_key(org: OrganizationId) -> String {
+    format!("catalogue-identities:{org}")
+}
+
+/// Flags the records an import just drafted against every other record with the same
+/// identity key. To be called last in the import's transaction. A lock for each identity,
+/// as [`refresh_flags`] takes, would run the database out of locks on a file of a few
+/// thousand rows, so one lock stands for them all: once it is held, every other writer has
+/// committed and is seen here, or waits and sees these records.
+pub(super) async fn flag_drafted(
+    conn: &mut PgConnection,
+    org: OrganizationId,
+    drafted: &[RecordRef],
+) -> AppResult<()> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .bind(identities_lock_key(org))
+        .execute(&mut *conn)
+        .await
+        .map_err(db)?;
+    for &entity in CatalogueEntity::ALL {
+        let ids: Vec<Uuid> = drafted
+            .iter()
+            .filter(|r| r.entity() == entity)
+            .map(|r| r.uuid())
+            .collect();
+        if ids.is_empty() || !has_identity_key(entity) {
+            continue;
+        }
+        let tbl = table(entity);
+        let twins: Vec<(Uuid, Uuid)> = sqlx::query_as(AssertSqlSafe(format!(
+            "SELECT a.id, b.id
+             FROM {tbl} a
+             CROSS JOIN LATERAL (
+                 SELECT id FROM {tbl}
+                 WHERE organization_id = a.organization_id AND identity_key = a.identity_key
+                   AND id <> a.id
+                 ORDER BY id LIMIT $3) b
+             WHERE a.organization_id = $1 AND a.id = ANY($2)
+             ORDER BY a.id, b.id"
+        )))
+        .bind(org.as_uuid())
+        .bind(&ids)
+        .bind(MAX_FLAG_CANDIDATES)
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(db)?;
+        for (id, candidate) in twins {
+            insert_flag(conn, org, entity, id, candidate).await?;
+        }
+    }
+    Ok(())
+}
+
+/// Flags one pair. An answer already given for it stands while the keys still match.
+async fn insert_flag(
+    conn: &mut PgConnection,
+    org: OrganizationId,
+    entity: CatalogueEntity,
+    id: Uuid,
+    candidate: Uuid,
+) -> AppResult<()> {
+    sqlx::query(
+        "INSERT INTO catalogue_duplicate_flags
+             (id, organization_id, entity, entity_id, candidate_id, reason)
+         VALUES ($1, $2, $3::catalogue_entity, $4, $5, 'same_identity')
+         ON CONFLICT (organization_id, entity, entity_id, candidate_id) DO NOTHING",
+    )
+    .bind(DuplicateFlagId::new().as_uuid())
+    .bind(org.as_uuid())
+    .bind(entity.as_str())
+    .bind(id)
+    .bind(candidate)
+    .execute(&mut *conn)
+    .await
+    .map_err(db)?;
+    Ok(())
+}
+
 /// Drops flags involving this record whose two sides no longer share an identity key (the
 /// draft was edited), then flags it against every other record with its new key.
 async fn refresh_flags(
@@ -1342,7 +1472,13 @@ async fn refresh_flags(
     .map_err(db)?;
     // Under READ COMMITTED two writers of the same identity cannot see each other's
     // uncommitted rows, so both would miss the twin. Serializing per key until commit makes
-    // the later writer see the earlier one. Other writers (e.g. 2d import) use the same key.
+    // the later writer see the earlier one. An import finishing waits for this one, or this
+    // one for it (see `flag_drafted`).
+    sqlx::query("SELECT pg_advisory_xact_lock_shared(hashtextextended($1, 0))")
+        .bind(identities_lock_key(org))
+        .execute(&mut *conn)
+        .await
+        .map_err(db)?;
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
         .bind(identity_lock_key(org, entity, key))
         .execute(&mut *conn)
@@ -1361,21 +1497,7 @@ async fn refresh_flags(
     .await
     .map_err(db)?;
     for candidate in candidates {
-        // An answer already given for this pair stands while the keys still match.
-        sqlx::query(
-            "INSERT INTO catalogue_duplicate_flags
-                 (id, organization_id, entity, entity_id, candidate_id, reason)
-             VALUES ($1, $2, $3::catalogue_entity, $4, $5, 'same_identity')
-             ON CONFLICT (organization_id, entity, entity_id, candidate_id) DO NOTHING",
-        )
-        .bind(DuplicateFlagId::new().as_uuid())
-        .bind(org.as_uuid())
-        .bind(entity.as_str())
-        .bind(id)
-        .bind(candidate)
-        .execute(&mut *conn)
-        .await
-        .map_err(db)?;
+        insert_flag(conn, org, entity, id, candidate).await?;
     }
     Ok(())
 }
@@ -1709,6 +1831,17 @@ impl CatalogueStore for PgDirectory {
         check_version(before.state().version, expected_version)?;
         if let (CatalogueRecord::Sku(sku), CatalogueDraft::Sku(new)) = (&before, draft) {
             decide_base_unit_change(sku.state.status, &sku.base_unit, &new.base_unit)?;
+            if sku.base_unit != new.base_unit {
+                let has_units: bool =
+                    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM sku_uoms WHERE sku_id = $1)")
+                        .bind(target.uuid())
+                        .fetch_one(&mut *tx)
+                        .await
+                        .map_err(db)?;
+                if has_units {
+                    return Err(base_unit_change_with_units());
+                }
+            }
         }
         ensure_draft(before.state().status)?;
         if let (CatalogueRecord::SkuUom(unit), CatalogueDraft::SkuUom(new)) = (&before, draft) {

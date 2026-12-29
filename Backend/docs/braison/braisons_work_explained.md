@@ -832,6 +832,26 @@ People were added to Medina one invitation at a time. Braison added an import th
 - **An invitation is not a login:** each person still needs a Keycloak account with the same email. The page says so.
   > **Code:** `Frontend/src/features/users/EmployeeImportPage.tsx`, opened from User Administration, with a filter for people joining the January training. **Tests:** `employeeImport.test.tsx` and the browser test `employees-import.spec.ts`.
 
+# Part 18: Importing products from a file
+
+## The big picture
+
+This is the last of the four files. Medina's product list could be loaded before, but only as a list of medicines: no item codes, no packs and no supplier. Braison made the import read the product template, where each row is one item as it is sold, for example a box of 100 tablets of one brand. A row becomes a brand, a product, a stock item and its pack, and is then linked to the supplier it is bought from.
+
+- **Four steps, two people:** the buyer uploads the file, makes drafts and submits them. A second person approves them. The buyer then links the suppliers. Nothing can be bought or sold before the approval.
+  > **Code:** `crates/application/src/imports.rs`, and `ImportRunPage.tsx` in `Frontend/src/features/products/`. **Tests:** `tests/e2e/tests/product_template_import.rs` takes a file through every step.
+- **Nothing is guessed:** a strength, form or pack that cannot be read leaves the row in review with the reason. So does the same item listed under two codes. The other rows still go on.
+  > **Code:** `crates/domain/src/catalogue/item_import.rs` reads a row. **Tests:** the unit tests in the same file.
+- **Medina's own item codes are kept:** each stock item remembers its code from the old system. A second file with the same code finds the same item and does not make another.
+  > **Code:** `by_code` in `crates/infrastructure/src/postgres/imports.rs`. **Tests:** the same end-to-end tests.
+- **Suppliers come last, and can be repeated:** an item is linked to the supplier with exactly the name in the file. A name that is not in Medina is listed with its row; once the supplier is added, "Link again" does the rest.
+  > **Code:** `link_item` in the same file. **Tests:** the end-to-end tests, and `takes a filled-in product template to linked suppliers` in `import.test.tsx`.
+- **What each form means is set once:** "Eye drops" has to be told to mean drops given in the eye. One button proposes the template's whole list and another approves it, by a different person.
+  > **Code:** `templateForms.ts` and `MappingsPage.tsx` in `Frontend/src/features/products/`. **Tests:** `proposes the template's forms together and approves them together`.
+- **A long list loads too:** a trial with 5,000 made-up items failed, because every new record held its own lock in the database until the end and the database ran out. Now the import checks for duplicates once, at the end, under a single lock.
+  > **Code:** `flag_drafted` in `crates/infrastructure/src/postgres/catalogue.rs`. **Tests:** `drafting_takes_one_lock_and_waits_for_other_writers`.
+- **Prices wait:** selling prices, buying prices and VAT stay with the file. A price needs a cost to be checked against, and costs come with the opening stock.
+
 # Key concepts
 
 ### From 2a

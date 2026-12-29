@@ -175,6 +175,9 @@ export const REVIEW_REASON: Record<string, string> = {
   code_missing: "No code",
   code_repeated: "Code repeated",
   name_repeated: "Name repeated",
+  example_row: "Example row: delete it from the file",
+  pack_unreadable: "Pack unclear (sold by, pieces, one piece)",
+  pack_repeated: "Same item under another code",
 };
 
 export function reasonLabel(code: string): string {

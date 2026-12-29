@@ -1,6 +1,6 @@
 # Plan: imports for the four Medina templates
 
-Written 29 Dec 2026. Status: **steps 1 and 2 (customers, suppliers) built on branch `template-imports` and step 3 (employees) on `employee-import`, not merged; products not started.** Templates are in `templates/`.
+Written 29 Dec 2026. Status: **steps 1 and 2 (customers, suppliers) built on branch `template-imports` step 3 (employees) on `employee-import`, and steps 4 and 5 (products without prices) on `product-import`; none merged. Prices, buying price and VAT (step 6) wait.** Templates are in `templates/`.
 
 **Goal:** Medina fills in four Excel files, someone uploads each one, sees every problem row by row, and a person with approval rights loads it. No retyping, no renaming of columns.
 
@@ -11,7 +11,7 @@ Written 29 Dec 2026. Status: **steps 1 and 2 (customers, suppliers) built on bra
 | Customers | Works, with the example row refused | Done |
 | Suppliers | Works: "Import" on the Suppliers page | Done |
 | Employees | Works: "Import employees" in User Administration | Done |
-| Products | One exists, but it is CSV only, wants other column names, and ignores codes, packs, prices, VAT and supplier | Large |
+| Products | Works: "Product template" on the Import catalogue page. Prices, buying price and VAT stay with the file | Step 6 |
 
 ## 2. Rules for all four
 
@@ -70,6 +70,13 @@ These copy how the customer import already works.
 ## 6. Products (large change)
 
 One row has to become up to seven linked records: ingredient, formulation, brand, product, stock item (SKU), sale unit and supplier link. Products, stock items and units each need approval by a second person before they can be used.
+
+**As built (stages A to D):**
+- The screen can propose what each form in the template means, all at once; a second person approves them once. Vague ones ("Powder", "Other") always go to review.
+- An item code already in Medina is linked, never changed. The same item and pack under two codes goes to review.
+- The template has no bottle-size column, so two bottle sizes of one syrup go to review unless their brand names differ.
+- Suppliers are linked in a last step, after approval, and it can be run again after a missing supplier is added.
+- The item code is kept with the stock item but cannot be searched yet.
 
 ### Stage A: read the template
 - Accept Excel as well as CSV, with the template's column names.

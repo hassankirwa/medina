@@ -43,3 +43,11 @@ Without decision 1, no product from the real list could be approved before manuf
 
 ## Notes from 2d.R7 (2026-11-24)
 - Drafting and batch review run as queued steps (`import_steps`, job `imports.run_step`): the request checks and queues, the worker acts as the steward who asked. A step refused when it runs is kept failed with the error the request would have had. Permissions are checked when the step is asked for.
+
+## Notes from the product template import (2026-12-29)
+- The template (kind `product_template`) names the brand, manufacturer, pack and main supplier, so its rows also become a brand, a stock item and its sale unit. The rules above hold: nothing is guessed, what cannot be read goes to review, and records already in the catalogue are linked and never edited.
+- A manufacturer named in the file is linked by name or drafted for review like any other; it is the client's statement, not a guess from a label. A row that names none stays unverified.
+- Only the unit sold is drafted. Splitting packs is off, so the pieces in a pack are its conversion, not a second unit for sale (ADR 0010).
+- Suppliers are linked in a step of their own after approval, because a supplier item needs an approved stock item. Names are matched exactly after normalizing. A link someone stopped is not started again.
+- Prices, buying price and VAT stay in the staged row. Prices wait for opening stock, since a price without a cost cannot be checked against the minimum; VAT waits for the VAT classes.
+- Drafting looks for duplicates once, at the end, under one lock for all of an organization's identities (`flag_drafted`); adding or editing a record by hand shares that lock. Before, each drafted record held its own lock until the commit, and a 5,000-row template ran PostgreSQL out of lock space. This applies to the older product list too.

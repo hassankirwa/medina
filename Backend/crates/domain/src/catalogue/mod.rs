@@ -6,6 +6,7 @@
 pub mod atc;
 pub mod classification;
 pub mod identity;
+pub mod item_import;
 pub mod lifecycle;
 pub mod list_import;
 pub mod manufacturer_import;

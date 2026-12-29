@@ -1,10 +1,12 @@
-//! Catalogue import calls (backend 2d, ADR 0011): stage a CSV, map dosage-form
+//! Catalogue import calls (backend 2d, ADR 0011): stage a file, map dosage-form
 //! wordings (proposed by one person, approved by another), parse, then draft,
 //! submit and approve in the background, polling each step until it's done.
 
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, call, type ApiError, type Schemas } from "../../api/client";
+import { newIdempotencyKey } from "../../lib/idempotency";
 import { catalogueKey } from "./api";
+import { fileNameOf, saveFile } from "./pricingApi";
 
 export type ImportRun = Schemas["ImportRunDto"];
 export type ImportKind = Schemas["ImportKindDto"];
@@ -63,9 +65,9 @@ export function useStageFile() {
           .POST("/api/v1/imports", {
             params: { query: { kind, file_name: file.name } },
             // The body is the file's bytes, sent as is.
-            body: file as unknown as string,
+            body: file as unknown as number[],
             bodySerializer: (b: unknown) => b as BodyInit,
-            headers: { "Content-Type": "text/csv" },
+            headers: { "Content-Type": "application/octet-stream" },
           })
           .then((r) => {
             status = r.response.status;
@@ -75,6 +77,22 @@ export function useStageFile() {
       return { run, existing: status === 200 };
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: importKey }),
+  });
+}
+
+export function useDownloadProductTemplate() {
+  return useMutation<string, ApiError, void>({
+    mutationFn: async () => {
+      let name = "product-import-template.csv";
+      const blob = await call<Blob>(
+        api.GET("/api/v1/imports/product-template", { parseAs: "blob" }).then((r) => {
+          name = fileNameOf(r.response, name);
+          return r as unknown as { data?: Blob; error?: unknown; response: Response };
+        }),
+      );
+      saveFile(blob, name);
+      return name;
+    },
   });
 }
 
@@ -111,10 +129,10 @@ export function useDraftRun(run: ImportRun) {
   });
 }
 
-/** Submit or approve every record the run drafted (202: a queued step). */
+/** Submit or approve every record the run drafted, or link its items to suppliers (202: a queued step). */
 export function useBatchStep(runId: string) {
   const qc = useQueryClient();
-  return useMutation<ImportStep, ApiError, { step: "submit" | "approve"; key: string }>({
+  return useMutation<ImportStep, ApiError, { step: Schemas["BatchStep"]; key: string }>({
     mutationFn: ({ step, key }) =>
       call(
         api.POST("/api/v1/imports/{run_id}/{step}", {
@@ -191,5 +209,42 @@ export function useReviewMapping() {
         }),
       ),
     onSuccess: () => qc.invalidateQueries({ queryKey: [...importKey, "mappings"] }),
+  });
+}
+
+/** Propose several mappings, one after another; stops at the first that is refused. */
+export function useProposeMappings() {
+  const qc = useQueryClient();
+  return useMutation<number, ApiError, FormMappingRequest[]>({
+    mutationFn: async (bodies) => {
+      for (const body of bodies)
+        await call(
+          api.POST("/api/v1/imports/form-mappings", {
+            params: { header: { "Idempotency-Key": newIdempotencyKey() } },
+            body,
+          }),
+        );
+      return bodies.length;
+    },
+    // Those before a refusal are saved, so the list is read again either way.
+    onSettled: () => qc.invalidateQueries({ queryKey: [...importKey, "mappings"] }),
+  });
+}
+
+/** Approve several mappings, one after another; stops at the first that is refused. */
+export function useApproveMappings() {
+  const qc = useQueryClient();
+  return useMutation<number, ApiError, FormMapping[]>({
+    mutationFn: async (mappings) => {
+      for (const m of mappings)
+        await call(
+          api.POST("/api/v1/imports/form-mappings/{mapping_id}/{step}", {
+            params: { path: { mapping_id: m.id, step: "approve" } },
+            body: { expected_version: m.version },
+          }),
+        );
+      return mappings.length;
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: [...importKey, "mappings"] }),
   });
 }

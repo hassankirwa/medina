@@ -127,13 +127,7 @@ pub(crate) const EXAMPLE_ROW: &str = "this is the example row: delete it from th
 
 /// Whether a row is a template's example, which its code says: `EXAMPLE`, `Example 2`. The
 /// name does not decide it, since a real business may be called Example.
-pub(crate) fn is_example(code: &str) -> bool {
-    let code = code.trim().to_lowercase();
-    code.strip_prefix("example").is_some_and(|rest| {
-        rest.chars()
-            .all(|c| c.is_ascii_digit() || matches!(c, ' ' | '-' | '_'))
-    })
-}
+pub(crate) use medina_domain::catalogue::item_import::is_example_code as is_example;
 
 /// The rows named in `confirmed` that are not waiting to be confirmed, as a list to show.
 pub(crate) fn unknown_confirmations(

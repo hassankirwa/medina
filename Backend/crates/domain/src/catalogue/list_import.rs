@@ -14,6 +14,7 @@ use super::atc::AtcCode;
 use super::catalogue_enum;
 use super::classification::{DosageForm, ReleaseType, Route};
 use super::identity::MAX_INGREDIENTS;
+use super::item_import::ItemCandidate;
 use super::naming::{MAX_NAME_CHARS, OriginalLabel, catalogue_text, normalize_name};
 use super::strength::{MeasurementUnit, Strength};
 use crate::shared::amount::PositiveAmount;
@@ -62,6 +63,9 @@ catalogue_enum!(
         CodeMissing => "code_missing",
         CodeRepeated => "code_repeated",
         NameRepeated => "name_repeated",
+        ExampleRow => "example_row",
+        PackUnreadable => "pack_unreadable",
+        PackRepeated => "pack_repeated",
     }
 );
 
@@ -102,6 +106,8 @@ pub enum Candidate {
         code: String,
         name: String,
     },
+    /// A row of the product template (`catalogue::item_import`).
+    Item(Box<ItemCandidate>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -165,18 +171,28 @@ impl ListColumns {
 }
 
 /// Cell text meaning "nothing here".
-fn is_blank(cell: &str) -> bool {
+pub(super) fn is_blank(cell: &str) -> bool {
     let t = cell.trim();
     t.is_empty() || ["n/a", "na", "-", "none", "nil"].contains(&t.to_lowercase().as_str())
 }
 
-struct Reasons(Vec<ReviewReason>);
+/// Review reasons in the order found, each once.
+#[derive(Default)]
+pub(super) struct Reasons(Vec<ReviewReason>);
 
 impl Reasons {
-    fn add(&mut self, reason: ReviewReason) {
+    pub(super) fn add(&mut self, reason: ReviewReason) {
         if !self.0.contains(&reason) {
             self.0.push(reason);
         }
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    pub(super) fn into_vec(self) -> Vec<ReviewReason> {
+        self.0
     }
 }
 
@@ -190,7 +206,7 @@ pub fn parse_row(
     if cells.iter().all(|c| c.trim().is_empty()) {
         return Parsed::Review(vec![ReviewReason::BlankRow]);
     }
-    let mut reasons = Reasons(Vec::new());
+    let mut reasons = Reasons::default();
 
     let raw_label = cell(columns.name);
     let label = if raw_label.trim().is_empty() {
@@ -256,8 +272,8 @@ pub fn parse_row(
         }
     };
     match candidate {
-        Some(candidate) if reasons.0.is_empty() => Parsed::Candidate(candidate),
-        _ => Parsed::Review(reasons.0),
+        Some(candidate) if reasons.is_empty() => Parsed::Candidate(candidate),
+        _ => Parsed::Review(reasons.into_vec()),
     }
 }
 
@@ -283,7 +299,7 @@ const RELEASE_WORDS: &[&str] = &[
     "enteric",
 ];
 
-fn names_a_release(label: &str) -> bool {
+pub(super) fn names_a_release(label: &str) -> bool {
     normalize_name(label)
         .split(' ')
         .any(|word| RELEASE_WORDS.contains(&word))
@@ -303,7 +319,7 @@ fn named(label: Option<String>, reasons: &mut Reasons) -> Option<String> {
 
 /// What the catalogue accepts as a name: printable text of at most 200 characters with a
 /// letter or digit, still within 200 once case and punctuation are folded.
-fn fits_name(text: &str) -> bool {
+pub(super) fn fits_name(text: &str) -> bool {
     let normalized = normalize_name(text);
     catalogue_text("name", text, MAX_NAME_CHARS).is_ok()
         && !normalized.is_empty()
@@ -330,29 +346,32 @@ fn split_generic(generic: &str) -> Vec<String> {
         .collect()
 }
 
+/// The ingredients a generic-name cell lists, each once; `None` with the reason added.
+pub(super) fn ingredient_names(generic: &str, reasons: &mut Reasons) -> Option<Vec<String>> {
+    if is_blank(generic) {
+        reasons.add(ReviewReason::GenericMissing);
+        return None;
+    }
+    let names = split_generic(generic);
+    let mut seen = HashSet::new();
+    let readable = names.len() <= MAX_INGREDIENTS
+        && names
+            .iter()
+            .all(|n| fits_name(n) && seen.insert(normalize_name(n)));
+    if readable {
+        return Some(names);
+    }
+    reasons.add(ReviewReason::IngredientUnreadable);
+    None
+}
+
 fn medicine_ingredients(
     generic: &str,
     value: &str,
     unit: &str,
     reasons: &mut Reasons,
 ) -> Option<Vec<CandidateIngredient>> {
-    let names = if is_blank(generic) {
-        reasons.add(ReviewReason::GenericMissing);
-        None
-    } else {
-        let names = split_generic(generic);
-        let mut seen = HashSet::new();
-        let readable = names.len() <= MAX_INGREDIENTS
-            && names
-                .iter()
-                .all(|n| fits_name(n) && seen.insert(normalize_name(n)));
-        if readable {
-            Some(names)
-        } else {
-            reasons.add(ReviewReason::IngredientUnreadable);
-            None
-        }
-    };
+    let names = ingredient_names(generic, reasons);
 
     if is_blank(value) {
         reasons.add(ReviewReason::StrengthMissing);
@@ -427,7 +446,7 @@ enum UnitSpec {
     Parts(Vec<MeasurementUnit>),
 }
 
-fn simple_unit(text: &str) -> Option<MeasurementUnit> {
+pub(super) fn simple_unit(text: &str) -> Option<MeasurementUnit> {
     Some(match text {
         "MCG" | "µG" | "UG" => MeasurementUnit::Mcg,
         "MG" => MeasurementUnit::Mg,

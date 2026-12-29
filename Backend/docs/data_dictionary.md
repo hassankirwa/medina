@@ -238,7 +238,7 @@ One uploaded file. A file is identified by its SHA-256: staging the same bytes a
 
 | Column | Type | Meaning |
 | --- | --- | --- |
-| kind | import_kind | `catalogue_list` (the client's product list). Later kinds add values |
+| kind | import_kind | `catalogue_list` (the client's product list), `manufacturer_list` (2d.R4a) or `product_template` (the Excel template, see [below](#product-template-import)) |
 | file_name | text | Name as uploaded, 1–255 characters, no folder separators |
 | sha256 | text | Lower-case hex SHA-256 of the bytes as uploaded (a UTF-8 byte-order mark included) |
 | size_bytes | bigint | > 0. The application accepts at most 20 MiB |
@@ -333,7 +333,7 @@ No migration. The import steps over HTTP, documented in `docs/api/openapi.json` 
 
 | Method and path | Does | Permission |
 | --- | --- | --- |
-| `POST /api/v1/imports?kind=…&file_name=…` | Stage a CSV file (body `text/csv`, up to 20 MiB); `201`, or `200` with the first run for a file staged before | `imports.stage` |
+| `POST /api/v1/imports?kind=…&file_name=…` | Stage a file (body `application/octet-stream`; CSV up to 20 MiB, the product template also as Excel, up to 10 MiB); `201`, or `200` with the first run for a file staged before | `imports.stage` |
 | `GET /api/v1/imports`, `GET /api/v1/imports/{run_id}` | Runs, newest first; one run with its parse and draft summaries | `imports.stage` |
 | `GET /api/v1/imports/{run_id}/rows?reason=…` | Rows in file order with their latest parse: the review list | `imports.stage` |
 | `GET`/`POST /api/v1/imports/form-mappings` | List mappings (`?status=`); propose one (`Idempotency-Key`) | `imports.stage` |
@@ -342,13 +342,22 @@ No migration. The import steps over HTTP, documented in `docs/api/openapi.json` 
 | `POST /api/v1/imports/{run_id}/draft` | Ask for drafts (`expected_version`); queued since 2d.R7, see below | `imports.stage`, `catalogue.draft` |
 | `POST /api/v1/imports/{run_id}/submit` or `/approve` | Ask for a batch review (`Idempotency-Key`); queued since 2d.R7, see below | submit: `imports.stage`, `catalogue.draft`; approve: `imports.approve`, `catalogue.approve` |
 
+## Product template import
+Migration `20261229000003_product_template_import.sql`: import kind `product_template`, step `link`, and the units `suppository` and `pessary` for every organization. Rules: [ADR 0011](adr/0011-catalogue-list-import-and-unverified-manufacturers.md), last notes. Reader (pure): `medina_domain::catalogue::item_import`.
+
+- **Upload:** the first sheet of the Excel template, or a CSV with the same headers. Missing columns are refused at once (`MISSING_COLUMNS`). `GET /api/v1/imports/product-template` gives an empty CSV.
+- **Review reasons** added to `import_row_results.reasons`: `example_row` (the template's example), `pack_unreadable` (sold by, pieces or one piece not clear), `pack_repeated` (the same item and pack under another code).
+- **Drafts:** a row becomes, or is linked to, a manufacturer, brand, ingredients, formulation, product, stock item (`sku`) and sale unit (`sku_uom`), all in `import_row_records`. The item code is kept as `legacy_code` on the row's `sku` record there; a code imported before is linked, not drafted.
+- **Link:** `POST /api/v1/imports/{run_id}/link` (`imports.stage` and `procurement.supplier.manage`) links each approved stock item to the supplier with exactly the row's name, as a supplier item, preferred unless the item has a preferred supplier. The step's result counts items linked, linked before and without a supplier, and lists each row not linked with its reason. It can be asked for again.
+- **Not loaded:** wholesale, retail and buying price and VAT stay in `import_rows.cells`.
+
 ## Import steps (increment 2d.R7)
 Migration `20261124000003_import_steps.sql`. Drafting and batch review take about 20 s for the client's 5,000-row list (2d.R6), so a request only asks for them: table `import_steps` keeps the step, and the worker (`medina-worker`, ADR 0003) runs it.
 
 | Column | Meaning |
 | --- | --- |
 | `id`, `organization_id`, `run_id` | The step, of one run of the organization |
-| `step` | `draft`, `submit` or `approve` (`import_step_kind`) |
+| `step` | `draft`, `submit`, `approve` or `link` (`import_step_kind`) |
 | `status` | `queued` until the worker has run it, then `done` or `failed` for good (`import_step_status`) |
 | `expected_version` | The run version the requester saw; drafting checks it again when it runs. Drafts only |
 | `requested_by`, `session_id`, `request_id` | Who asked, in which session and request: the worker acts as them, so the drafts, reviews and audit events are theirs |

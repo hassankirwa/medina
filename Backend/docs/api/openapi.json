@@ -13473,7 +13473,7 @@
         "tags": [
           "imports"
         ],
-        "summary": "Stage a CSV file: every row kept as read, nothing parsed yet. Requires `imports.stage`.\nThe body is the file itself (UTF-8 CSV with a header row, up to 20 MiB and 50,000\nrows); Excel files must be saved as \"CSV UTF-8\" first. The same file again returns the\nrun it made the first time (200) and writes nothing.",
+        "summary": "Stage a file: every row kept as read, nothing parsed yet. Requires `imports.stage`. The\nbody is the file itself, with a header row and up to 50,000 rows. The product template\nmay be Excel or CSV, as `file_name` says (up to 10 MiB); the other lists are UTF-8 CSV\n(up to 20 MiB). The same file again returns the run it made the first time (200) and\nwrites nothing.",
         "operationId": "stage",
         "parameters": [
           {
@@ -13497,9 +13497,14 @@
         ],
         "requestBody": {
           "content": {
-            "text/csv": {
+            "application/octet-stream": {
               "schema": {
-                "type": "string"
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                }
               }
             }
           },
@@ -13527,6 +13532,16 @@
             }
           },
           "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "MISSING_COLUMNS: the product template lacks a needed column",
             "content": {
               "application/json": {
                 "schema": {
@@ -13777,6 +13792,46 @@
           },
           "409": {
             "description": "VERSION_CONFLICT or INVALID_STATE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/imports/product-template": {
+      "get": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "The product template as CSV: its columns and an example row, which an import refuses.\nRequires `imports.stage`.",
+        "operationId": "product_import_template",
+        "responses": {
+          "200": {
+            "description": "The template (.csv)",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "403": {
             "content": {
               "application/json": {
                 "schema": {
@@ -14104,7 +14159,7 @@
         "tags": [
           "imports"
         ],
-        "summary": "A run's draft, submit and approve steps, newest first: a client that lost track of a\nstep finds it here. Requires `imports.stage`.",
+        "summary": "A run's draft, submit, approve and link steps, newest first: a client that lost track of a\nstep finds it here. Requires `imports.stage`.",
         "operationId": "list_steps",
         "parameters": [
           {
@@ -14243,6 +14298,7 @@
           "imports"
         ],
         "summary": "Ask to submit or approve every record a drafted run created, parents first, each\nthrough the catalogue's own review. Requires an `Idempotency-Key`; the same key returns\nthe same step, as it is now. Answers `202` with the queued step; once `done`, its\n`batch` says what was reviewed. A record refused for itself alone (an open duplicate\nflag, a parent not approved, its own maker approving, the wrong status) is left as it\nwas and listed in `left_out`; settle it and ask for the step again. Records already\npast the step are counted in `already`.",
+        "description": "`link` (product template only) adds each approved stock item to the supplier its row\nnames, preferred unless another supplier is; its result is in `link_summary`, with the\nrows it could not link in `not_linked`. It may be asked for again: links already there\nare left alone.",
         "operationId": "batch",
         "parameters": [
           {
@@ -14310,7 +14366,7 @@
             }
           },
           "409": {
-            "description": "INVALID_STATE (the run is not drafted), STEP_IN_PROGRESS or IDEMPOTENCY_CONFLICT",
+            "description": "INVALID_STATE (the run is not drafted, or names no suppliers to link), STEP_IN_PROGRESS or IDEMPOTENCY_CONFLICT",
             "content": {
               "application/json": {
                 "schema": {
@@ -27316,7 +27372,8 @@
         "description": "A batch step over a drafted run's records.",
         "enum": [
           "submit",
-          "approve"
+          "approve",
+          "link"
         ]
       },
       "BatchStepRequest": {
@@ -34168,7 +34225,7 @@
         "properties": {
           "created": {
             "type": "object",
-            "description": "New drafts by kind, ingredients and formulations included.",
+            "description": "New drafts by kind, everything a row needed included.",
             "additionalProperties": {
               "type": "integer",
               "format": "int64"
@@ -34180,7 +34237,7 @@
           "drafted": {
             "type": "integer",
             "format": "int64",
-            "description": "Rows whose own record (manufacturer or product) is a new draft."
+            "description": "Rows whose own record (manufacturer, product or stock item) is a new draft."
           },
           "in_review": {
             "type": "integer",
@@ -36161,7 +36218,8 @@
         "description": "What a file holds.",
         "enum": [
           "catalogue_list",
-          "manufacturer_list"
+          "manufacturer_list",
+          "product_template"
         ]
       },
       "ImportLimitSkippedDto": {
@@ -36218,7 +36276,7 @@
               "object",
               "null"
             ],
-            "description": "What the row was read as (`kind`: `medicine`, `device`, `other` or\n`manufacturer`), when it was read completely."
+            "description": "What the row was read as (`kind`: `medicine`, `device`, `other`, `manufacturer` or\n`item`), when it was read completely."
           },
           "cells": {
             "type": "array",
@@ -36388,7 +36446,7 @@
       },
       "ImportStepDto": {
         "type": "object",
-        "description": "A draft, submit or approve step: poll `GET /api/v1/imports/{run_id}/steps/{id}` until\nit is no longer `queued`.",
+        "description": "A draft, submit, approve or link step: poll `GET /api/v1/imports/{run_id}/steps/{id}` until\nit is no longer `queued`.",
         "required": [
           "id",
           "run_id",
@@ -36442,6 +36500,17 @@
             "type": "string",
             "format": "uuid"
           },
+          "link_summary": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LinkSummaryDto",
+                "description": "A done link step's counts."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "requested_at": {
             "type": "string",
             "format": "date-time"
@@ -36469,7 +36538,8 @@
         "enum": [
           "draft",
           "submit",
-          "approve"
+          "approve",
+          "link"
         ]
       },
       "ImportStepPage": {
@@ -37779,6 +37849,38 @@
           }
         }
       },
+      "LinkSummaryDto": {
+        "type": "object",
+        "required": [
+          "linked",
+          "already",
+          "without_supplier",
+          "not_linked"
+        ],
+        "properties": {
+          "already": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The supplier already had the item."
+          },
+          "linked": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "not_linked": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NotLinkedDto"
+            },
+            "description": "Rows left as they were, in file order."
+          },
+          "without_supplier": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Rows that name no supplier."
+          }
+        }
+      },
       "LiveResponse": {
         "type": "object",
         "required": [
@@ -38723,6 +38825,44 @@
           },
           "reason": {
             "type": "string"
+          }
+        }
+      },
+      "NotLinkedDto": {
+        "type": "object",
+        "description": "A row whose stock item was not linked to its supplier.",
+        "required": [
+          "row_number",
+          "line",
+          "code",
+          "supplier",
+          "reason",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "The item's code in the file."
+          },
+          "line": {
+            "type": "integer",
+            "format": "int32",
+            "description": "File line of the row."
+          },
+          "message": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "description": "`SUPPLIER_NOT_FOUND`, `SUPPLIER_AMBIGUOUS`, `SUPPLIER_INACTIVE`, `UNVERIFIED_SKU` or\n`INVALID_UOM`."
+          },
+          "row_number": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "supplier": {
+            "type": "string",
+            "description": "The supplier as the row names it."
           }
         }
       },

@@ -8,7 +8,8 @@ use axum::Json;
 use axum::body::Bytes;
 use axum::extract::State;
 use axum::extract::rejection::BytesRejection;
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::response::IntoResponse;
 use medina_application::AppError;
 use medina_application::context::Page;
 use medina_application::imports::{self, FormMappingInput};
@@ -35,19 +36,21 @@ pub struct StageQuery {
     pub file_name: String,
 }
 
-/// Stage a CSV file: every row kept as read, nothing parsed yet. Requires `imports.stage`.
-/// The body is the file itself (UTF-8 CSV with a header row, up to 20 MiB and 50,000
-/// rows); Excel files must be saved as "CSV UTF-8" first. The same file again returns the
-/// run it made the first time (200) and writes nothing.
+/// Stage a file: every row kept as read, nothing parsed yet. Requires `imports.stage`. The
+/// body is the file itself, with a header row and up to 50,000 rows. The product template
+/// may be Excel or CSV, as `file_name` says (up to 10 MiB); the other lists are UTF-8 CSV
+/// (up to 20 MiB). The same file again returns the run it made the first time (200) and
+/// writes nothing.
 #[utoipa::path(post, path = "/api/v1/imports", tag = "imports", security(("bearer" = [])),
     params(StageQuery),
-    request_body(content = String, content_type = "text/csv"),
+    request_body(content = Vec<u8>, content_type = "application/octet-stream"),
     responses(
         (status = 201, body = ImportRunDto, description = "Staged"),
         (status = 200, body = ImportRunDto, description = "This file was staged before"),
         (status = 403, body = ErrorBody),
         (status = 413, body = ErrorBody, description = "Over 20 MiB"),
         (status = 422, body = ErrorBody, description = "MALFORMED_CSV, TOO_MANY_ROWS or TOO_MANY_COLUMNS, or VALIDATION_FAILED for the file name"),
+        (status = 409, body = ErrorBody, description = "MISSING_COLUMNS: the product template lacks a needed column"),
     ))]
 pub async fn stage(
     State(state): State<AppState>,
@@ -74,6 +77,10 @@ pub async fn stage(
             imports::stage_manufacturer_list(&state.directory, &p, request_id, &q.file_name, &body)
                 .await
         }
+        ImportKind::ProductTemplate => {
+            imports::stage_product_template(&state.directory, &p, request_id, &q.file_name, &body)
+                .await
+        }
     }
     .map_err(|e| ctx.err(e))?;
     let status = if staged.created {
@@ -82,6 +89,30 @@ pub async fn stage(
         StatusCode::OK
     };
     Ok((status, Json(staged.run.into())))
+}
+
+/// The product template as CSV: its columns and an example row, which an import refuses.
+/// Requires `imports.stage`.
+#[utoipa::path(get, path = "/api/v1/imports/product-template", operation_id = "product_import_template", tag = "imports", security(("bearer" = [])),
+    responses(
+        (status = 200, description = "The template (.csv)", content_type = "text/csv", body = Vec<u8>),
+        (status = 403, body = ErrorBody),
+    ))]
+pub async fn product_template(
+    ctx: RequestContext,
+    Auth(p): Auth,
+) -> Result<impl IntoResponse, ApiError> {
+    let bytes = imports::product_template(&p).map_err(|e| ctx.err(e))?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, "text/csv; charset=utf-8"),
+            (
+                header::CONTENT_DISPOSITION,
+                "attachment; filename=\"product-import-template.csv\"",
+            ),
+        ],
+        bytes,
+    ))
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -256,6 +287,9 @@ pub enum BatchStep {
     Submit,
     /// A second person approves them (`imports.approve`, `catalogue.approve`).
     Approve,
+    /// Link a product template's approved stock items to the suppliers its rows name
+    /// (`imports.stage`, `procurement.supplier.manage`).
+    Link,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize, ToSchema)]
@@ -269,6 +303,11 @@ pub struct BatchStepRequest {}
 /// flag, a parent not approved, its own maker approving, the wrong status) is left as it
 /// was and listed in `left_out`; settle it and ask for the step again. Records already
 /// past the step are counted in `already`.
+///
+/// `link` (product template only) adds each approved stock item to the supplier its row
+/// names, preferred unless another supplier is; its result is in `link_summary`, with the
+/// rows it could not link in `not_linked`. It may be asked for again: links already there
+/// are left alone.
 #[utoipa::path(post, path = "/api/v1/imports/{run_id}/{step}", tag = "imports", security(("bearer" = [])),
     params(("run_id" = Uuid, Path), ("step" = BatchStep, Path), ("Idempotency-Key" = String, Header)),
     request_body = BatchStepRequest,
@@ -276,7 +315,7 @@ pub struct BatchStepRequest {}
         (status = 202, body = ImportStepDto),
         (status = 403, body = ErrorBody),
         (status = 404, body = ErrorBody),
-        (status = 409, body = ErrorBody, description = "INVALID_STATE (the run is not drafted), STEP_IN_PROGRESS or IDEMPOTENCY_CONFLICT"),
+        (status = 409, body = ErrorBody, description = "INVALID_STATE (the run is not drafted, or names no suppliers to link), STEP_IN_PROGRESS or IDEMPOTENCY_CONFLICT"),
     ))]
 pub async fn batch(
     State(state): State<AppState>,
@@ -287,19 +326,17 @@ pub async fn batch(
     ApiJson(req): ApiJson<BatchStepRequest>,
 ) -> Result<(StatusCode, Json<ImportStepDto>), ApiError> {
     let (operation, action) = match step {
-        BatchStep::Submit => ("imports.run.submit", BatchAction::Submit),
-        BatchStep::Approve => ("imports.run.approve", BatchAction::Approve),
+        BatchStep::Submit => ("imports.run.submit", Some(BatchAction::Submit)),
+        BatchStep::Approve => ("imports.run.approve", Some(BatchAction::Approve)),
+        BatchStep::Link => ("imports.run.link", None),
     };
     let key = idempotency_key(&headers, &ctx, operation, &run_id.to_string(), &req)?;
-    let step = imports::request_batch(
-        &state.directory,
-        &p,
-        ctx.request_id.clone(),
-        Some(key),
-        ImportRunId::from_uuid(run_id),
-        action,
-    )
-    .await
+    let (store, run) = (&state.directory, ImportRunId::from_uuid(run_id));
+    let request_id = ctx.request_id.clone();
+    let step = match action {
+        Some(action) => imports::request_batch(store, &p, request_id, Some(key), run, action).await,
+        None => imports::request_link(store, &p, request_id, Some(key), run).await,
+    }
     .map_err(|e| ctx.err(e))?;
     Ok((StatusCode::ACCEPTED, Json(step_dto(&ctx, step)?)))
 }
@@ -313,7 +350,7 @@ pub struct StepQuery {
     pub after: Option<Uuid>,
 }
 
-/// A run's draft, submit and approve steps, newest first: a client that lost track of a
+/// A run's draft, submit, approve and link steps, newest first: a client that lost track of a
 /// step finds it here. Requires `imports.stage`.
 #[utoipa::path(get, path = "/api/v1/imports/{run_id}/steps", tag = "imports", security(("bearer" = [])),
     params(("run_id" = Uuid, Path), StepQuery),

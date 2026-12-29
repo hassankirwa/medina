@@ -47,7 +47,7 @@ impl Modify for BearerAuth {
         catalogue::list, catalogue::create, catalogue::get, catalogue::replace,
         catalogue::review, catalogue::duplicate_flags, catalogue::resolve_flag,
         catalogue::convert, search::search,
-        imports::stage, imports::list, imports::get, imports::rows, imports::parse,
+        imports::stage, imports::product_template, imports::list, imports::get, imports::rows, imports::parse,
         imports::draft, imports::batch, imports::list_steps, imports::get_step,
         imports::list_mappings, imports::propose_mapping, imports::review_mapping,
         stock::balances, stock::postings, stock::reconciliation, stock::adjust,

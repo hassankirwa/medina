@@ -73,17 +73,25 @@ function parseCsv(text: string): string[][] {
     .map((l) => l.split(",").map((c) => c.trim()));
 }
 
-/** Reasons per row, from the dosage-form (last) and strength (third) columns. */
+/** Where the dosage form and the strength are in a row of each kind. */
+function columnsOf(run: Run) {
+  return run.kind === "product_template" ? { form: 4, strength: 3 } : { form: 4, strength: 2 };
+}
+
+/** Reasons per row, from its code (template only), dosage form and strength. */
 function parse(state: RunState) {
   const approved = new Map(
     mappings.filter((m) => m.status === "approved").map((m) => [m.wording_key, m]),
   );
+  const at = columnsOf(state.run);
   state.parsed = state.rows.map((cells) => {
     const reasons: string[] = [];
-    const mapping = approved.get(key(cells[4] ?? ""));
+    if (state.run.kind === "product_template" && /^example[ \d]*$/i.test(cells[0] ?? ""))
+      return { reasons: ["example_row"] };
+    const mapping = approved.get(key(cells[at.form] ?? ""));
     if (!mapping) reasons.push("form_unmapped");
     else if (mapping.outcome === "review") reasons.push("form_needs_review");
-    if (!cells[2]) reasons.push("strength_missing");
+    if (!cells[at.strength] && mapping?.outcome !== "other") reasons.push("strength_missing");
     return { reasons };
   });
   const reasons: Record<string, number> = {};
@@ -92,7 +100,7 @@ function parse(state: RunState) {
   const unmapped = new Map<string, number>();
   state.rows.forEach((cells, i) => {
     if (state.parsed![i]!.reasons.includes("form_unmapped"))
-      unmapped.set(cells[4] ?? "", (unmapped.get(cells[4] ?? "") ?? 0) + 1);
+      unmapped.set(cells[at.form] ?? "", (unmapped.get(cells[at.form] ?? "") ?? 0) + 1);
   });
   state.run = {
     ...state.run,
@@ -124,18 +132,48 @@ function queue(runId: string, kind: Step["step"], userId: string): Step {
   return s;
 }
 
+/** The last cell names the supplier; one called "Unknown…" is not in Medina. */
+function linkSuppliers(state: RunState): NonNullable<Step["link_summary"]> {
+  const ready = state.rows
+    .map((cells, i) => ({ cells, row_number: i + 1 }))
+    .filter((_, i) => state.parsed?.[i]?.reasons.length === 0);
+  const supplier = (r: { cells: string[] }) => r.cells[9] ?? "";
+  const missing = ready.filter((r) => supplier(r).startsWith("Unknown"));
+  const without = ready.filter((r) => !supplier(r)).length;
+  return {
+    linked: ready.length - missing.length - without,
+    already: 0,
+    without_supplier: without,
+    not_linked: missing.map((r) => ({
+      row_number: r.row_number,
+      line: r.row_number + 1,
+      code: r.cells[0] ?? "",
+      supplier: supplier(r),
+      reason: "SUPPLIER_NOT_FOUND",
+      message: "no supplier has this name; add it, or load the supplier list first",
+    })),
+  };
+}
+
 /** Background steps finish the next time anyone looks. */
 function finishQueued(state: RunState) {
   for (const s of steps.filter((x) => x.run_id === state.run.id && x.status === "queued")) {
     s.status = "done";
     s.finished_at = new Date().toISOString();
     const ready = state.run.parse_summary?.candidates ?? 0;
+    const template = state.run.kind === "product_template";
+    const created: Record<string, number> = {
+      product: ready,
+      formulation: ready,
+      ingredient: 1,
+      ...(template ? { brand: ready, sku: ready, sku_uom: ready } : {}),
+    };
     if (s.step === "draft") {
       s.draft_summary = {
         drafted: ready,
         linked: 0,
         in_review: state.run.parse_summary?.in_review ?? 0,
-        created: { product: ready, formulation: ready, ingredient: 1 },
+        created,
       };
       state.run = {
         ...state.run,
@@ -143,12 +181,14 @@ function finishQueued(state: RunState) {
         version: state.run.version + 1,
         draft_summary: s.draft_summary,
       };
+    } else if (s.step === "link") {
+      s.link_summary = linkSuppliers(state);
     } else {
       const self = s.step === "approve" && s.requested_by === state.run.created_by;
       s.batch = {
         run_id: state.run.id,
         action: s.step,
-        reviewed: self ? {} : { product: ready, formulation: ready, ingredient: 1 },
+        reviewed: self ? {} : created,
         already: 0,
         left_out: self
           ? [
@@ -216,6 +256,17 @@ export const importHandlers = [
     mappings[i] = next;
     return HttpResponse.json(next);
   }),
+
+  http.get(
+    "*/api/v1/imports/product-template",
+    () =>
+      new HttpResponse("Item code,BRAND NAME\nEXAMPLE 1,Panadol\n", {
+        headers: {
+          "Content-Type": "text/csv; charset=utf-8",
+          "Content-Disposition": 'attachment; filename="product-import-template.csv"',
+        },
+      }),
+  ),
 
   http.get("*/api/v1/imports", () =>
     HttpResponse.json({ items: [...runs].reverse().map((r) => r.run), next_cursor: null }),
@@ -297,8 +348,11 @@ export const importHandlers = [
       case "draft":
         if (state.run.status !== "parsed") return err(409, "INVALID_STATE", "read the run first");
         return HttpResponse.json(queue(state.run.id, "draft", me.user_id), { status: 202 });
+      case "link":
       case "submit":
       case "approve":
+        if (params.step === "link" && state.run.kind !== "product_template")
+          return err(409, "INVALID_STATE", "only a product template names suppliers to link");
         if (state.run.status !== "drafted") return err(409, "INVALID_STATE", "make drafts first");
         return HttpResponse.json(queue(state.run.id, params.step, me.user_id), { status: 202 });
     }

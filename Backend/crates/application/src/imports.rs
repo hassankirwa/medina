@@ -353,50 +353,16 @@ pub async fn stage_manufacturer_list<S: ImportStore>(
         .await
 }
 
-/// The product template's columns, as `ItemColumns` finds them.
-const TEMPLATE_COLUMNS: [&str; 15] = [
-    "Item code",
-    "BRAND NAME",
-    "GENERIC NAME",
-    "STRENGTH",
-    "Form",
-    "Sold by the",
-    "Pieces in each",
-    "One piece is a",
-    "Buying price",
-    "Wholesale price",
-    "Retail price",
-    "VAT",
-    "Manufacturer",
-    "Main supplier",
-    "Cold chain",
-];
+/// The Excel template given to the client, built into the program: one file, so the download
+/// and the copy in the docs never differ.
+const PRODUCT_TEMPLATE: &[u8] =
+    include_bytes!("../../../docs/braison/templates/medina_products_template.xlsx");
 
-/// An empty product template (CSV) with one example row, which an import refuses.
-pub fn product_template(principal: &Principal) -> AppResult<Vec<u8>> {
+/// The product template (Excel): dropdowns, instructions and grey example rows, which an
+/// import refuses.
+pub fn product_template(principal: &Principal) -> AppResult<&'static [u8]> {
     principal.require(Permission::ImportStage)?;
-    let mut out = csv::Writer::from_writer(Vec::new());
-    out.write_record(TEMPLATE_COLUMNS)
-        .map_err(AppError::internal)?;
-    out.write_record([
-        "EXAMPLE 1",
-        "Panadol",
-        "Paracetamol",
-        "500 mg",
-        "Tablet",
-        "Box",
-        "100",
-        "Tablet",
-        "250",
-        "300",
-        "330",
-        "Exempt",
-        "Example Maker Ltd",
-        "Example Supplier Ltd",
-        "No",
-    ])
-    .map_err(AppError::internal)?;
-    out.into_inner().map_err(AppError::internal)
+    Ok(PRODUCT_TEMPLATE)
 }
 
 /// Stages a filled-in product template (Excel or CSV) and reads its rows at once. A file
@@ -1896,6 +1862,25 @@ mod tests {
         )
     }
 
+    /// The product template's columns, as `ItemColumns` finds them.
+    const TEMPLATE_COLUMNS: [&str; 15] = [
+        "Item code",
+        "BRAND NAME",
+        "GENERIC NAME",
+        "STRENGTH",
+        "Form",
+        "Sold by the",
+        "Pieces in each",
+        "One piece is a",
+        "Buying price",
+        "Wholesale price",
+        "Retail price",
+        "VAT",
+        "Manufacturer",
+        "Main supplier",
+        "Cold chain",
+    ];
+
     #[test]
     fn a_template_is_read_from_excel_with_its_sheet_rows() {
         let mut book = rust_xlsxwriter::Workbook::new();
@@ -1976,10 +1961,15 @@ mod tests {
             product_template(&with(&[Permission::CatalogueRead])),
             Err(AppError::Forbidden(_))
         ));
-        let run =
-            read_template("t.csv", &product_template(&maker).expect("template")).expect("readable");
+        let bytes = product_template(&maker).expect("template");
+        let run = read_template("t.xlsx", bytes).expect("readable");
         let (results, _) = parse_rows(run.kind, &run.header, &run.rows, &[]).expect("parsed");
-        assert_eq!(results[0].reasons, [ReviewReason::ExampleRow]);
+        assert_eq!(results.len(), 3, "its three example rows");
+        assert!(
+            results
+                .iter()
+                .all(|r| r.reasons == [ReviewReason::ExampleRow])
+        );
     }
 
     #[test]

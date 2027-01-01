@@ -20,7 +20,8 @@ const CSV =
 const file = () => new File([CSV], "synthetic.csv", { type: "text/csv" });
 
 async function upload() {
-  await userEvent.selectOptions(await screen.findByLabelText("File holds"), "Product list");
+  await userEvent.click(await screen.findByText("Other file types"));
+  await userEvent.click(screen.getByRole("button", { name: "Product list" }));
   await userEvent.upload(screen.getByLabelText("CSV file"), file());
   await userEvent.click(screen.getByRole("button", { name: "Upload" }));
   return screen.findByRole("heading", { level: 1, name: "synthetic.csv" });
@@ -78,8 +79,11 @@ describe("catalogue import (Products → Import)", () => {
     expect(await within(waiting).findByText("Someone else must approve it.")).toBeVisible();
     expect(within(waiting).queryByRole("button", { name: "Approve" })).toBeNull();
 
-    // Another head of branch approves it.
-    signInAs("head", "/products/import/mappings");
+    // Another head of branch finds it from the import page, and approves it.
+    signInAs("head", "/products/import");
+    await userEvent.click(
+      await screen.findByRole("link", { name: "Dosage-form mappings to approve (1)" }),
+    );
     const list = await screen.findByRole("list", { name: "Waiting for approval" });
     await userEvent.click(within(list).getByRole("button", { name: "Approve" }));
     await waitFor(() =>
@@ -115,7 +119,9 @@ describe("catalogue import (Products → Import)", () => {
     "SYN-3,Synpaste,Testamol,1%,Paste,Tube,1,Tube,,\n";
 
   async function uploadTemplate() {
-    expect(await screen.findByLabelText("File holds")).toHaveValue("product_template");
+    expect(
+      await screen.findByRole("heading", { name: "Upload the product template" }),
+    ).toBeVisible();
     expect(screen.getByRole("button", { name: "Download template" })).toBeVisible();
     await userEvent.upload(
       screen.getByLabelText("Excel or CSV file"),
@@ -167,6 +173,21 @@ describe("catalogue import (Products → Import)", () => {
     ).toBeVisible();
     expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
   }, 20_000);
+
+  it("keeps the other lists and the mappings out of the way", async () => {
+    signInAs("headmain", "/products/import");
+    await screen.findByRole("heading", { name: "Upload the product template" });
+    expect(screen.getByText("Other file types").closest("details")).not.toHaveAttribute("open");
+    await screen.findByText("No files yet");
+    expect(screen.queryByRole("link", { name: /mappings/ })).toBeNull();
+
+    await userEvent.click(screen.getByText("Other file types"));
+    await userEvent.click(screen.getByRole("button", { name: "Manufacturer list" }));
+    expect(screen.getByRole("heading", { name: "Upload a manufacturer list" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Download template" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Back to the product template" }));
+    expect(screen.getByLabelText("Excel or CSV file")).toBeVisible();
+  });
 
   it("asks for a mapping only for a form the template does not have", async () => {
     signInAs("buyer", "/products/import");

@@ -82,7 +82,7 @@ export function useStageFile() {
 export function useDownloadProductTemplate() {
   return useMutation<string, ApiError, void>({
     mutationFn: async () => {
-      let name = "product-import-template.csv";
+      let name = "medina_products_template.xlsx";
       const blob = await call<Blob>(
         api.GET("/api/v1/imports/product-template", { parseAs: "blob" }).then((r) => {
           name = fileNameOf(r.response, name);

@@ -359,7 +359,7 @@ No migration. The import steps over HTTP, documented in `docs/api/openapi.json` 
 ## Product template import
 Migration `20261229000003_product_template_import.sql`: import kind `product_template`, step `link`, and the units `suppository` and `pessary` for every organization. Rules: [ADR 0011](adr/0011-catalogue-list-import-and-unverified-manufacturers.md), last notes. Reader (pure): `medina_domain::catalogue::item_import`.
 
-- **Upload:** the first sheet of the Excel template, or a CSV with the same headers. The rows are parsed in the same request. Missing columns are refused at once (`MISSING_COLUMNS`). `GET /api/v1/imports/product-template` gives an empty CSV.
+- **Upload:** the first sheet of the Excel template, or a CSV with the same headers. The rows are parsed in the same request. Missing columns are refused at once (`MISSING_COLUMNS`). `GET /api/v1/imports/product-template` gives the Excel template with its dropdowns and instructions: `docs/braison/templates/medina_products_template.xlsx`, built into the program, so a change to that file needs a rebuild.
 - **Review reasons** added to `import_row_results.reasons`: `example_row` (the template's example), `pack_unreadable` (sold by, pieces or one piece not clear), `pack_repeated` (the same item and pack under another code), `cold_chain_unreadable` (neither Yes, No nor blank).
 - **Forms:** the template's own form list has built-in meanings (`item_import::template_forms`), used unless the organization approved another mapping for the same wording. Vague ones (Powder, Other, nasal, injection more than one way) always go to review.
 - **Cold chain** (optional column): Yes marks the draft product's `product_profiles.cold_chain`; an approved product is not changed.

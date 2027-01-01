@@ -11,7 +11,9 @@ test("catalogue import is a Products tab and works at every size", async ({ page
   await expect(page.getByRole("heading", { name: "Import", level: 1 })).toBeVisible();
   await expectNoHorizontalScroll(page);
 
-  await page.getByLabel("File holds").selectOption({ label: "Product list" });
+  await page.getByText("Other file types").click();
+  await expectNoHorizontalScroll(page);
+  await page.getByRole("button", { name: "Product list" }).click();
   await page.getByLabel("CSV file").setInputFiles({
     name: "synthetic.csv",
     mimeType: "text/csv",

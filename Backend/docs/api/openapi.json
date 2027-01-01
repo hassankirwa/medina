@@ -13813,13 +13813,13 @@
         "tags": [
           "imports"
         ],
-        "summary": "The product template as CSV: its columns and an example row, which an import refuses.\nRequires `imports.stage`.",
+        "summary": "The product template (Excel): dropdowns, instructions and example rows, which an import refuses.\nRequires `imports.stage`.",
         "operationId": "product_import_template",
         "responses": {
           "200": {
-            "description": "The template (.csv)",
+            "description": "The template (.xlsx)",
             "content": {
-              "text/csv": {
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
                 "schema": {
                   "type": "array",
                   "items": {

@@ -5,12 +5,13 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { ChevronRight, Download, FileUp, Shapes } from "lucide-react";
 import { useRef, useState, type FormEvent } from "react";
 import { ErrorNotice } from "../../components/ErrorNotice";
-import { SelectField } from "../../components/Form";
 import { Spinner } from "../../components/Spinner";
 import { StatusScreen } from "../../components/StatusScreen";
+import { useCurrentMe } from "../me/MeContext";
 import { useCatalogueAccess } from "./access";
 import {
   useDownloadProductTemplate,
+  useFormMappings,
   useImportRuns,
   useStageFile,
   type ImportKind,
@@ -44,15 +45,39 @@ function ImportHome() {
             or vague details stay in review.
           </p>
         </div>
-        <Link to="/products/import/mappings" className="btn btn-outline">
-          <Shapes aria-hidden className="size-5" /> Dosage-form mappings
-        </Link>
+        {access.importStage && access.importApprove && <MappingsToApprove />}
       </div>
       {access.importStage && <UploadCard />}
       <Runs />
     </div>
   );
 }
+
+/** Dosage-form mappings are proposed from the file that needs them. Here they only show to
+ *  someone who has one to approve; nobody approves their own. */
+function MappingsToApprove() {
+  const me = useCurrentMe();
+  const proposed = useFormMappings("proposed");
+  const count = proposed.data?.filter((m) => m.created_by !== me.user_id).length ?? 0;
+  if (count === 0) return null;
+  return (
+    <Link to="/products/import/mappings" className="btn btn-outline">
+      <Shapes aria-hidden className="size-5" /> Dosage-form mappings to approve ({formatQty(count)})
+    </Link>
+  );
+}
+
+const UPLOAD_TITLE: Record<ImportKind, string> = {
+  product_template: "Upload the product template",
+  catalogue_list: "Upload a product list",
+  manufacturer_list: "Upload a manufacturer list",
+};
+
+/** The lists kept out of the way: most files are the template. */
+const OTHER_KINDS: { kind: ImportKind; about: string }[] = [
+  { kind: "catalogue_list", about: "medicine names only, without item codes, packs or suppliers" },
+  { kind: "manufacturer_list", about: "codes and names of manufacturers" },
+];
 
 /** What a file of each kind must look like. */
 const KIND_HINT: Record<ImportKind, string> = {
@@ -87,11 +112,18 @@ function UploadCard() {
     );
   };
   const isTemplate = kind === "product_template";
+  const choose = (next: ImportKind) => {
+    setKind(next);
+    // The file chosen for one kind may not be one the other takes.
+    setFile(null);
+    if (input.current) input.current.value = "";
+    stage.reset();
+  };
   return (
     <form onSubmit={submit} className="glass px-5 py-6 sm:px-8">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <h2 className="text-xl font-bold">Upload a file</h2>
-        {isTemplate && (
+        <h2 className="text-xl font-bold">{UPLOAD_TITLE[kind]}</h2>
+        {isTemplate ? (
           <button
             type="button"
             className="btn btn-outline"
@@ -100,36 +132,30 @@ function UploadCard() {
           >
             <Download aria-hidden className="size-4" /> Download template
           </button>
+        ) : (
+          <button
+            type="button"
+            className="btn btn-outline"
+            onClick={() => choose("product_template")}
+          >
+            Back to the product template
+          </button>
         )}
       </div>
       <p className="mt-1 text-sm">{KIND_HINT[kind]}</p>
       {template.error && <ErrorNotice error={template.error} className="mt-4" />}
-      <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-[14rem_minmax(0,1fr)] sm:items-end">
-        <SelectField
-          label="File holds"
-          value={kind}
-          onChange={(v) => {
-            setKind(v as ImportKind);
-            // The file chosen for one kind may not be one the other takes.
-            setFile(null);
-            if (input.current) input.current.value = "";
-            stage.reset();
-          }}
-          options={Object.entries(KIND_LABEL).map(([value, label]) => ({ value, label }))}
+      <div className="mt-5 flex flex-col gap-1.5">
+        <label htmlFor="import-file" className="text-sm font-semibold text-ink">
+          {isTemplate ? "Excel or CSV file" : "CSV file"}
+        </label>
+        <input
+          id="import-file"
+          ref={input}
+          type="file"
+          accept={isTemplate ? ".xlsx,.xls,.csv" : ".csv,text/csv"}
+          onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+          className="min-h-11 w-full min-w-0 rounded-control border border-dashed border-brand-300 bg-white/80 px-3 py-2 text-sm file:mr-3 file:rounded-full file:border-0 file:bg-brand-50 file:px-3 file:py-1.5 file:font-semibold file:text-brand-700"
         />
-        <div className="flex flex-col gap-1.5">
-          <label htmlFor="import-file" className="text-sm font-semibold text-ink">
-            {isTemplate ? "Excel or CSV file" : "CSV file"}
-          </label>
-          <input
-            id="import-file"
-            ref={input}
-            type="file"
-            accept={isTemplate ? ".xlsx,.xls,.csv" : ".csv,text/csv"}
-            onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-            className="min-h-11 w-full min-w-0 rounded-control border border-dashed border-brand-300 bg-white/80 px-3 py-2 text-sm file:mr-3 file:rounded-full file:border-0 file:bg-brand-50 file:px-3 file:py-1.5 file:font-semibold file:text-brand-700"
-          />
-        </div>
       </div>
       {stage.error && <ErrorNotice error={stage.error} className="mt-4" />}
       <div className="mt-5 flex justify-end">
@@ -142,6 +168,25 @@ function UploadCard() {
           Upload
         </button>
       </div>
+      {isTemplate && (
+        <details className="mt-4 border-t border-line pt-4 text-sm">
+          <summary className="cursor-pointer font-semibold text-ink">Other file types</summary>
+          <ul className="mt-3 space-y-2">
+            {OTHER_KINDS.map((o) => (
+              <li key={o.kind} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <button
+                  type="button"
+                  className="btn btn-outline min-h-10 px-4 text-sm"
+                  onClick={() => choose(o.kind)}
+                >
+                  {KIND_LABEL[o.kind]}
+                </button>
+                <span>{o.about}</span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
     </form>
   );
 }

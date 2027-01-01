@@ -298,10 +298,10 @@ export const importHandlers = [
   http.get(
     "*/api/v1/imports/product-template",
     () =>
-      new HttpResponse("Item code,BRAND NAME\nEXAMPLE 1,Panadol\n", {
+      new HttpResponse("mock workbook", {
         headers: {
-          "Content-Type": "text/csv; charset=utf-8",
-          "Content-Disposition": 'attachment; filename="product-import-template.csv"',
+          "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+          "Content-Disposition": 'attachment; filename="medina_products_template.xlsx"',
         },
       }),
   ),

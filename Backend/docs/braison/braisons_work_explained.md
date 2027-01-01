@@ -852,6 +852,8 @@ This is the last of the four files. Medina's product list could be loaded before
   > **Code:** `link_item` in the same file. **Tests:** the end-to-end tests, and `takes a product template to linked suppliers in three presses` in `import.test.tsx`.
 - **What each form means is built in:** "Eye drops" means drops given in the eye. The template's own forms are known from the start, and vague ones such as "Powder" always go to a person. A meaning Medina approves itself is used instead. Before, one person proposed the list and another approved it.
   > **Code:** `template_forms` in `crates/domain/src/catalogue/item_import.rs`. **Tests:** `the_templates_forms_need_no_mapping_but_an_approved_one_wins`.
+- **The page shows one way in:** it opens on the product template, and "Download template" gives the Excel file with dropdowns and instructions. The two older lists are under "Other file types". The list of form meanings is offered only from a file with a word Medina does not know, and to a person who has one to approve.
+  > **Code:** `ImportPage.tsx` in `Frontend/src/features/products/`; `product_template` in `crates/application/src/imports.rs`. **Tests:** `keeps the other lists and the mappings out of the way`, and `only_the_template_is_accepted_as_one`.
 - **Cold chain:** the template asks whether an item is kept in the fridge, and the product is marked.
   > **Code:** `mark_cold_chain` in `crates/infrastructure/src/postgres/products.rs`. **Tests:** `cold_chain_is_kept_with_the_product`.
 - **A long list loads too:** a trial with 5,000 made-up items failed, because every new record held its own lock in the database until the end and the database ran out. Now the import checks for duplicates once, at the end, under a single lock.

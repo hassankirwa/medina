@@ -92,11 +92,11 @@ pub async fn stage(
     Ok((status, Json(staged.run.into())))
 }
 
-/// The product template as CSV: its columns and an example row, which an import refuses.
+/// The product template (Excel): dropdowns, instructions and example rows, which an import refuses.
 /// Requires `imports.stage`.
 #[utoipa::path(get, path = "/api/v1/imports/product-template", operation_id = "product_import_template", tag = "imports", security(("bearer" = [])),
     responses(
-        (status = 200, description = "The template (.csv)", content_type = "text/csv", body = Vec<u8>),
+        (status = 200, description = "The template (.xlsx)", content_type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", body = Vec<u8>),
         (status = 403, body = ErrorBody),
     ))]
 pub async fn product_template(
@@ -106,10 +106,13 @@ pub async fn product_template(
     let bytes = imports::product_template(&p).map_err(|e| ctx.err(e))?;
     Ok((
         [
-            (header::CONTENT_TYPE, "text/csv; charset=utf-8"),
+            (
+                header::CONTENT_TYPE,
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            ),
             (
                 header::CONTENT_DISPOSITION,
-                "attachment; filename=\"product-import-template.csv\"",
+                "attachment; filename=\"medina_products_template.xlsx\"",
             ),
         ],
         bytes,

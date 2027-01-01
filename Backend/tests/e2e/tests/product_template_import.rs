@@ -514,7 +514,7 @@ async fn a_draft_item_with_its_pack_keeps_its_base_unit(pool: PgPool) {
         .keyed(
             &s.head,
             &format!("/api/v1/catalogue/skus/{sku}/reject"),
-            json!({"expected_version": 2, "comment": "wrong pack name"}),
+            json!({"comment": "wrong pack name"}),
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{back}");
@@ -582,13 +582,22 @@ async fn only_the_template_is_accepted_as_one(pool: PgPool) {
         headers["content-disposition"]
             .to_str()
             .expect("text")
-            .contains("product-import-template.csv")
+            .contains("medina_products_template.xlsx")
     );
-    let (status, run) = stage("template.csv", &body).await;
+    let (status, run) = stage("template.xlsx", &body).await;
     assert_eq!(
         status,
         StatusCode::CREATED,
         "the template itself is readable: {run}"
+    );
+    assert_eq!(
+        (
+            &run["row_count"],
+            &run["parse_summary"]["candidates"],
+            &run["parse_summary"]["in_review"]
+        ),
+        (&json!(3), &json!(0), &json!(3)),
+        "its example rows are never loaded: {run}"
     );
 
     // Another list has no suppliers to link.

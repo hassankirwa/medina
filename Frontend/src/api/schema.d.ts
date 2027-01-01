@@ -3043,7 +3043,7 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * The product template as CSV: its columns and an example row, which an import refuses.
+     * The product template (Excel): dropdowns, instructions and example rows, which an import refuses.
      *     Requires `imports.stage`.
      */
     get: operations["product_import_template"];
@@ -25007,13 +25007,13 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description The template (.csv) */
+      /** @description The template (.xlsx) */
       200: {
         headers: {
           [name: string]: unknown;
         };
         content: {
-          "text/csv": number[];
+          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": number[];
         };
       };
       403: {

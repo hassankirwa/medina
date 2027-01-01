@@ -66,6 +66,7 @@ catalogue_enum!(
         ExampleRow => "example_row",
         PackUnreadable => "pack_unreadable",
         PackRepeated => "pack_repeated",
+        ColdChainUnreadable => "cold_chain_unreadable",
     }
 );
 

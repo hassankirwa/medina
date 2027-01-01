@@ -57,7 +57,7 @@ function ImportHome() {
 /** What a file of each kind must look like. */
 const KIND_HINT: Record<ImportKind, string> = {
   product_template:
-    "The filled-in product template, Excel or CSV, up to 10 MB: one row for each product and pack. Load the supplier list first, so each item finds its main supplier. Prices and VAT stay with the file; they are not loaded yet.",
+    "The filled-in product template, Excel or CSV, up to 10 MB: one row for each product and pack. It is checked as soon as you upload it. Load the supplier list first, so each item finds its main supplier. Prices and VAT stay with the file; they are not loaded yet.",
   catalogue_list:
     "A CSV with a header row (save Excel files as “CSV UTF-8” first), up to 20 MB, with the columns Product, Generic name, Strength value, Strength unit and Dosage form; an ATC code column is optional.",
   manufacturer_list:

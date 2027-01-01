@@ -72,11 +72,31 @@ These copy how the customer import already works.
 One row has to become up to seven linked records: ingredient, formulation, brand, product, stock item (SKU), sale unit and supplier link. Products, stock items and units each need approval by a second person before they can be used.
 
 **As built (stages A to D):**
-- The screen can propose what each form in the template means, all at once; a second person approves them once. Vague ones ("Powder", "Other") always go to review.
+- **Three presses since 2027-01-01:** Upload (the rows are checked at once), Create products (also sends them for approval), Approve by a second person (also links the suppliers).
+- What each form in the template means is built in, listed below. Vague ones always go to review.
+- A "Cold chain" column (Yes or No) marks the product. A blank VAT is allowed and means "Not sure".
 - An item code already in Medina is linked, never changed. The same item and pack under two codes goes to review.
 - The template has no bottle-size column, so two bottle sizes of one syrup go to review unless their brand names differ.
-- Suppliers are linked in a last step, after approval, and it can be run again after a missing supplier is added.
+- Suppliers are linked after approval, in the name of whoever created the products. It can be run again after a missing supplier is added.
 - The item code is kept with the stock item but cannot be searched yet.
+
+**Built-in form meanings. A pharmacist should check this list once:**
+
+| Form in the template | Read as |
+| --- | --- |
+| Tablet | Tablet, by mouth, immediate release |
+| Tablet (slow release) | Tablet, by mouth, extended release |
+| Capsule | Capsule, by mouth, immediate release |
+| Syrup; Suspension; Oral drops | That form, by mouth |
+| Eye drops | Drops, in the eye |
+| Ear drops | Drops, in the ear |
+| Injection into a vein (IV); into a muscle (IM); under the skin (SC) | Injection, by that route |
+| Cream; Ointment; Gel; Lotion | That form, on the skin |
+| Inhaler | Inhaler, breathed in |
+| Suppository | Suppository, rectal |
+| Pessary | Pessary, vaginal |
+| Not a medicine | Other goods |
+| Powder; Other; Nasal drops or spray; Injection (more than one way) | Always needs a person |
 
 ### Stage A: read the template
 - Accept Excel as well as CSV, with the template's column names.

@@ -36,10 +36,11 @@ pub struct StageQuery {
     pub file_name: String,
 }
 
-/// Stage a file: every row kept as read, nothing parsed yet. Requires `imports.stage`. The
+/// Stage a file: every row kept as read. Requires `imports.stage`. The
 /// body is the file itself, with a header row and up to 50,000 rows. The product template
 /// may be Excel or CSV, as `file_name` says (up to 10 MiB); the other lists are UTF-8 CSV
-/// (up to 20 MiB). The same file again returns the run it made the first time (200) and
+/// (up to 20 MiB). The product template is also read at once, so its run is `parsed` with
+/// its `parse_summary`. The same file again returns the run it made the first time (200) and
 /// writes nothing.
 #[utoipa::path(post, path = "/api/v1/imports", tag = "imports", security(("bearer" = [])),
     params(StageQuery),
@@ -211,8 +212,8 @@ pub async fn rows(
     Ok(Json(page))
 }
 
-/// Parse a staged or parsed run with the dosage-form mappings approved now. Requires
-/// `imports.stage`. A run can be parsed again until drafts are made from it.
+/// Parse a staged or parsed run with the dosage-form mappings approved now; a product
+/// template's own forms need none. Requires `imports.stage`. A run can be parsed again until drafts are made from it.
 #[utoipa::path(post, path = "/api/v1/imports/{run_id}/parse", tag = "imports", security(("bearer" = [])),
     params(("run_id" = Uuid, Path)),
     request_body = ExpectedVersion,
@@ -250,7 +251,9 @@ fn step_dto(ctx: &RequestContext, step: ImportStep) -> Result<ImportStepDto, Api
 /// already has. Requires `imports.stage` and `catalogue.draft`; the drafts are the caller's.
 /// Done once per run. Answers `202` with the queued step: the worker drafts, as the caller,
 /// and the step's `draft_summary` has the counts once `done`. When the step runs it checks
-/// the version again: a run changed meanwhile fails the step with `VERSION_CONFLICT`.
+/// the version again: a run changed meanwhile fails the step with `VERSION_CONFLICT`. A
+/// product template's drafts are then submitted for review by themselves, as a `submit`
+/// step.
 #[utoipa::path(post, path = "/api/v1/imports/{run_id}/draft", tag = "imports", security(("bearer" = [])),
     params(("run_id" = Uuid, Path)),
     request_body = ExpectedVersion,
@@ -307,7 +310,8 @@ pub struct BatchStepRequest {}
 /// `link` (product template only) adds each approved stock item to the supplier its row
 /// names, preferred unless another supplier is; its result is in `link_summary`, with the
 /// rows it could not link in `not_linked`. It may be asked for again: links already there
-/// are left alone.
+/// are left alone. It follows an approval by itself when whoever made the drafts, or else
+/// the approver, may link suppliers.
 #[utoipa::path(post, path = "/api/v1/imports/{run_id}/{step}", tag = "imports", security(("bearer" = [])),
     params(("run_id" = Uuid, Path), ("step" = BatchStep, Path), ("Idempotency-Key" = String, Header)),
     request_body = BatchStepRequest,

@@ -19,7 +19,9 @@ use std::sync::Arc;
 
 use medina_domain::catalogue::classification::{DosageForm, ReleaseType, Route};
 use medina_domain::catalogue::identity::{FormulationIdentity, Maker, product_key, sku_key};
-use medina_domain::catalogue::item_import::{ItemColumns, ItemPack, parse_item_rows};
+use medina_domain::catalogue::item_import::{
+    ItemColumns, ItemPack, parse_item_rows, template_forms,
+};
 use medina_domain::catalogue::list_import::{
     Candidate, ListColumns, MappedForm, Parsed, ReviewReason, form_wording_key, parse_row,
 };
@@ -43,8 +45,8 @@ use crate::jobs::{HandlerFuture, JobFailure, JobHandler};
 use crate::ports::catalogue::{CatalogueDraft, NewFormulation, NewProduct, NewSku, NewSkuUom};
 use crate::ports::imports::{
     BatchAction, FormMapping, FormMappingAction, FormMappingStatus, ImportKind, ImportRow,
-    ImportRows, ImportRun, ImportRunStatus, ImportStep, ImportStepKind, ImportStore,
-    NewFormMapping, NewImportRun, ParseSummary, RowPage, RowResult, Staged, StepError,
+    ImportRows, ImportRun, ImportRunStatus, ImportStep, ImportStepKind, ImportStepStatus,
+    ImportStore, NewFormMapping, NewImportRun, ParseSummary, RowPage, RowResult, Staged, StepError,
     UnmappedForm,
 };
 use crate::ports::jobs::ClaimedJob;
@@ -352,7 +354,7 @@ pub async fn stage_manufacturer_list<S: ImportStore>(
 }
 
 /// The product template's columns, as `ItemColumns` finds them.
-const TEMPLATE_COLUMNS: [&str; 14] = [
+const TEMPLATE_COLUMNS: [&str; 15] = [
     "Item code",
     "BRAND NAME",
     "GENERIC NAME",
@@ -367,6 +369,7 @@ const TEMPLATE_COLUMNS: [&str; 14] = [
     "VAT",
     "Manufacturer",
     "Main supplier",
+    "Cold chain",
 ];
 
 /// An empty product template (CSV) with one example row, which an import refuses.
@@ -390,12 +393,14 @@ pub fn product_template(principal: &Principal) -> AppResult<Vec<u8>> {
         "Exempt",
         "Example Maker Ltd",
         "Example Supplier Ltd",
+        "No",
     ])
     .map_err(AppError::internal)?;
     out.into_inner().map_err(AppError::internal)
 }
 
-/// Stages a filled-in product template (Excel or CSV).
+/// Stages a filled-in product template (Excel or CSV) and reads its rows at once. A file
+/// given before is returned as it is now, and read only if it was not yet.
 pub async fn stage_product_template<S: ImportStore>(
     store: &S,
     principal: &Principal,
@@ -405,9 +410,14 @@ pub async fn stage_product_template<S: ImportStore>(
 ) -> AppResult<Staged> {
     principal.require(Permission::ImportStage)?;
     let run = read_template(file_name, bytes)?;
-    store
-        .stage(&principal.command(request_id, None), &run)
-        .await
+    let meta = principal.command(request_id, None);
+    let mut staged = store.stage(&meta, &run).await?;
+    if staged.run.status == ImportRunStatus::Staged {
+        staged.run = store
+            .parse_run(&meta, staged.run.id, staged.run.version)
+            .await?;
+    }
+    Ok(staged)
 }
 
 pub async fn get_run<S: ImportStore>(
@@ -632,8 +642,8 @@ fn missing_columns(missing: &[&str]) -> AppError {
     }
 }
 
-/// Reads every row of a run of `kind`. A product list or template uses the approved
-/// mappings (any others are ignored); a manufacturer list needs none. Results are in the
+/// Reads every row of a run of `kind`. A product list uses the approved mappings (any
+/// others are ignored), a template also its own forms; a manufacturer list needs none. Results are in the
 /// order of `rows`.
 pub fn parse_rows(
     kind: ImportKind,
@@ -650,11 +660,12 @@ pub fn parse_rows(
         }
         ImportKind::ProductTemplate => {
             let columns = ItemColumns::find(header).map_err(|m| missing_columns(&m))?;
-            let parsed = parse_item_rows(
-                &columns,
-                rows.iter().map(|r| r.cells.as_slice()),
-                &approved_forms(mappings),
-            );
+            // The template's own forms are known; what the organization approved wins.
+            let mut forms: HashMap<String, MappedForm> = template_forms()
+                .map(|(wording, form)| (form_wording_key(wording), form))
+                .collect();
+            forms.extend(approved_forms(mappings));
+            let parsed = parse_item_rows(&columns, rows.iter().map(|r| r.cells.as_slice()), &forms);
             let unmapped = unmapped_forms(&parsed, rows, columns.form);
             let (results, mut summary) = summarize(parsed);
             summary.unmapped_forms = unmapped;
@@ -974,6 +985,26 @@ pub fn decide_link(run: &ImportRun) -> AppResult<()> {
     decide_batch(run)
 }
 
+/// The step that follows `done` by itself. For a product template, drafts go for review as
+/// soon as they are made, and suppliers are linked as soon as anything is approved. A step
+/// that changed nothing, such as the maker trying to approve, is followed by none.
+pub fn next_step(kind: ImportKind, done: &ImportStep) -> Option<ImportStepKind> {
+    if kind != ImportKind::ProductTemplate || done.status != ImportStepStatus::Done {
+        return None;
+    }
+    let made_any = |field: &str| {
+        done.result
+            .as_ref()
+            .and_then(|r| r.get(field)?.as_object())
+            .is_some_and(|counts| !counts.is_empty())
+    };
+    match done.step {
+        ImportStepKind::Draft if made_any("created") => Some(ImportStepKind::Submit),
+        ImportStepKind::Approve if made_any("reviewed") => Some(ImportStepKind::Link),
+        _ => None,
+    }
+}
+
 /// The code a batch step lists a record under when the catalogue's review refuses it for
 /// that record alone: open or confirmed duplicate flags, a parent not approved, the caller
 /// among its makers, or a status the step does not apply to. Any other error (`None`)
@@ -1175,7 +1206,6 @@ mod tests {
 
     use super::*;
     use crate::context::CommandMeta;
-    use crate::ports::imports::ImportStepStatus;
 
     fn read(bytes: &[u8]) -> AppResult<NewImportRun> {
         read_csv(ImportKind::CatalogueList, "list.csv", bytes)
@@ -1955,9 +1985,9 @@ mod tests {
     #[test]
     fn unmapped_forms_of_a_template_are_counted_once_per_wording() {
         let run = template(
-            "A1,Syn A,Synthol,1 mg,Tablet,Box,10,Tablet,,\n\
-             A2,Syn B,Synthol,2 mg,TABLET,Box,10,Tablet,,\n\
-             A3,Syn C,Synthol,1%,Gel,Tube,1,Tube,,\n",
+            "A1,Syn A,Synthol,1 mg,Lozenge,Box,10,Tablet,,\n\
+             A2,Syn B,Synthol,2 mg,LOZENGE,Box,10,Tablet,,\n\
+             A3,Syn C,Synthol,1%,Paste,Tube,1,Tube,,\n",
         )
         .expect("readable");
         let (_, summary) = parse_rows(run.kind, &run.header, &run.rows, &[]).expect("parsed");
@@ -1966,15 +1996,75 @@ mod tests {
             summary.unmapped_forms,
             [
                 UnmappedForm {
-                    wording: "Tablet".into(),
+                    wording: "Lozenge".into(),
                     rows: 2
                 },
                 UnmappedForm {
-                    wording: "Gel".into(),
+                    wording: "Paste".into(),
                     rows: 1
                 },
             ]
         );
+    }
+
+    #[test]
+    fn the_templates_forms_need_no_mapping_but_an_approved_one_wins() {
+        let run = template(
+            "A1,Syn A,Synthol,1 mg,Tablet,Box,10,Tablet,,\n\
+             A2,Syn B,Synthol,2 mg,Powder,Sachet,1,Sachet,,\n",
+        )
+        .expect("readable");
+        let read = |mappings: &[FormMapping]| {
+            parse_rows(run.kind, &run.header, &run.rows, mappings).expect("parsed")
+        };
+        let (results, summary) = read(&[]);
+        assert_eq!((summary.candidates, summary.in_review), (1, 1));
+        assert_eq!(summary.unmapped_forms, []);
+        assert_eq!(results[1].reasons, [ReviewReason::FormNeedsReview]);
+
+        let (results, _) = read(&[approved("Tablet", MappedForm::Review)]);
+        assert_eq!(results[0].reasons, [ReviewReason::FormNeedsReview]);
+    }
+
+    #[test]
+    fn a_template_goes_on_by_itself_when_a_step_did_something() {
+        let done = |kind, result: serde_json::Value| ImportStep {
+            status: ImportStepStatus::Done,
+            result: Some(result),
+            ..step(kind)
+        };
+        let next = |s: &ImportStep| next_step(ImportKind::ProductTemplate, s);
+        use ImportStepKind::{Approve, Draft, Link, Submit};
+        let drafted = done(Draft, serde_json::json!({"created": {"sku": 1}}));
+        let approved = done(Approve, serde_json::json!({"reviewed": {"sku": 1}}));
+        assert_eq!(next(&drafted), Some(Submit));
+        assert_eq!(next(&approved), Some(Link));
+        for quiet in [
+            done(Draft, serde_json::json!({"created": {}})),
+            done(Approve, serde_json::json!({"reviewed": {}})),
+            done(Submit, serde_json::json!({"reviewed": {"sku": 1}})),
+            done(Link, serde_json::json!({"linked": 1})),
+            step(Draft),
+        ] {
+            assert_eq!(next(&quiet), None, "{quiet:?}");
+        }
+        for kind in [ImportKind::CatalogueList, ImportKind::ManufacturerList] {
+            assert_eq!(next_step(kind, &drafted), None);
+            assert_eq!(next_step(kind, &approved), None);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_template_is_read_as_soon_as_it_is_given() {
+        let store = FakeStore::default();
+        let file = format!("{TEMPLATE_HEADER}A1,Syn A,Synthol,1 mg,Tablet,Box,10,Tablet,,\n");
+        let maker = with(&[Permission::ImportStage]);
+        let staged = stage_product_template(&store, &maker, None, "p.csv", file.as_bytes())
+            .await
+            .expect("staged");
+        assert!(staged.created);
+        assert_eq!(staged.run.status, ImportRunStatus::Parsed);
+        assert!(store.parsed.lock().expect("lock").is_some());
     }
 
     #[test]

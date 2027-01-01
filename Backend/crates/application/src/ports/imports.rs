@@ -557,6 +557,11 @@ pub trait ImportStore: Send + Sync {
     /// left alone. Rows it cannot link are listed. It writes audit event
     /// `imports.run.linked` with the counts, and may be asked for again.
     ///
+    /// A finished step queues the one [`next_step`](crate::imports::next_step) names, in the
+    /// same transaction. Submitting is asked for as whoever drafted. Linking is asked for as
+    /// whoever drafted, or else whoever approved, if they may keep suppliers now; when
+    /// neither may, nobody is asked and someone who may links by hand.
+    ///
     /// When the step is refused (any error but `Internal`), its work is undone and the step
     /// is kept `failed` with the error; an `Internal` error undoes everything and is
     /// returned, for the job to retry.

@@ -178,6 +178,7 @@ export const REVIEW_REASON: Record<string, string> = {
   example_row: "Example row: delete it from the file",
   pack_unreadable: "Pack unclear (sold by, pieces, one piece)",
   pack_repeated: "Same item under another code",
+  cold_chain_unreadable: "Cold chain is neither Yes nor No",
 };
 
 export function reasonLabel(code: string): string {

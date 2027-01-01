@@ -35,43 +35,13 @@ struct Staff<'a> {
 
 impl<'a> Staff<'a> {
     async fn new(w: &'a World) -> Self {
-        let staff = Self {
+        Self {
             w,
             buyer: w
                 .user("buyer@example.test", &["procurement_officer"], &[])
                 .await,
             head: w.user("head@example.test", CATALOGUE_EDITOR, &[]).await,
-        };
-        for (wording, form, release) in [
-            ("Tablet", "tablet", "immediate"),
-            ("Syrup", "syrup", "not_applicable"),
-        ] {
-            staff
-                .mapping(
-                    json!({"wording": wording, "outcome": "medicine", "dosage_form": form,
-                                "route": "oral", "release_type": release}),
-                )
-                .await;
         }
-        staff
-            .mapping(json!({"wording": "Not a medicine", "outcome": "other"}))
-            .await;
-        staff
-    }
-
-    async fn mapping(&self, body: Value) {
-        let (status, m) = self
-            .keyed(&self.buyer, "/api/v1/imports/form-mappings", body)
-            .await;
-        assert_eq!(status, StatusCode::CREATED, "{m}");
-        let (status, m) = self
-            .post(
-                &self.head,
-                &format!("/api/v1/imports/form-mappings/{}/approve", id(&m)),
-                json!({"expected_version": 1}),
-            )
-            .await;
-        assert_eq!(status, StatusCode::OK, "{m}");
     }
 
     async fn post(&self, user: &TestUser, path: &str, body: Value) -> (StatusCode, Value) {
@@ -100,62 +70,55 @@ impl<'a> Staff<'a> {
         body
     }
 
+    /// Given and read in one request.
     async fn upload(&self, rows: &str) -> Value {
+        self.upload_file(&format!("{HEADER}{rows}")).await
+    }
+
+    async fn upload_file(&self, file: &str) -> Value {
         let (status, run) =
             Call::post("/api/v1/imports?kind=product_template&file_name=products.csv")
                 .token(&self.buyer.token)
-                .csv(format!("{HEADER}{rows}").as_bytes())
+                .csv(file.as_bytes())
                 .send(&self.w.app)
                 .await;
         assert_eq!(status, StatusCode::CREATED, "{run}");
+        assert_eq!(run["status"], "parsed", "{run}");
         run
     }
 
-    async fn parsed(&self, rows: &str) -> Value {
-        let run = self.upload(rows).await;
-        let path = format!("/api/v1/imports/{}/parse", id(&run));
-        let (status, run) = self
-            .post(
-                &self.buyer,
-                &path,
-                json!({"expected_version": run["version"]}),
-            )
-            .await;
-        assert_eq!(status, StatusCode::OK, "{run}");
-        run
-    }
-
-    /// The queued step, run as the worker would.
-    async fn finished(&self, asked: (StatusCode, Value)) -> Value {
+    /// The step asked for and those that followed it by themselves, run as the worker would,
+    /// in the order they ran.
+    async fn ran(&self, asked: (StatusCode, Value)) -> Vec<Value> {
         let (status, step) = asked;
         assert_eq!(status, StatusCode::ACCEPTED, "{step}");
-        assert_eq!(self.w.run_jobs().await, 1);
+        let ran = self.w.run_jobs().await;
         let run = step["run_id"].as_str().expect("run_id");
-        let done = self
-            .get(&format!("/api/v1/imports/{run}/steps/{}", id(&step)))
-            .await;
-        assert_eq!(done["status"], "done", "{done}");
-        done
+        let page = self.get(&format!("/api/v1/imports/{run}/steps")).await;
+        let mut steps = page["items"].as_array().expect("steps").clone();
+        steps.truncate(ran);
+        steps.reverse();
+        assert_eq!(steps[0]["id"], step["id"]);
+        assert!(steps.iter().all(|s| s["status"] == "done"), "{steps:?}");
+        steps
     }
 
-    async fn drafted(&self, run: &Value) -> Value {
+    /// Creates the products: the steps that ran.
+    async fn create(&self, run: &Value) -> Vec<Value> {
         let path = format!("/api/v1/imports/{}/draft", id(run));
         let body = json!({"expected_version": run["version"]});
         let asked = self.post(&self.buyer, &path, body).await;
-        self.finished(asked).await["draft_summary"].clone()
+        self.ran(asked).await
     }
 
-    async fn step(&self, user: &TestUser, run: &Value, step: &str) -> Value {
+    async fn drafted(&self, run: &Value) -> Value {
+        self.create(run).await[0]["draft_summary"].clone()
+    }
+
+    async fn steps(&self, user: &TestUser, run: &Value, step: &str) -> Vec<Value> {
         let path = format!("/api/v1/imports/{}/{step}", id(run));
         let asked = self.keyed(user, &path, json!({})).await;
-        self.finished(asked).await
-    }
-
-    async fn supplier(&self, code: &str, name: &str) -> Uuid {
-        let body = json!({"code": code, "name": name, "synthetic": true});
-        let (status, s) = self.keyed(&self.buyer, "/api/v1/suppliers", body).await;
-        assert_eq!(status, StatusCode::CREATED, "{s}");
-        id(&s).parse().expect("uuid")
+        self.ran(asked).await
     }
 
     async fn scalar<T>(&self, sql: &str) -> T
@@ -167,6 +130,28 @@ impl<'a> Staff<'a> {
             .await
             .expect("query")
     }
+
+    async fn user_id(&self, user: &TestUser) -> Uuid {
+        sqlx::query_scalar("SELECT id FROM users WHERE email = $1")
+            .bind(&user.email)
+            .fetch_one(&self.w.pool)
+            .await
+            .expect("user")
+    }
+
+    async fn supplier(&self, code: &str, name: &str) -> Uuid {
+        let body = json!({"code": code, "name": name, "synthetic": true});
+        let (status, s) = self.keyed(&self.buyer, "/api/v1/suppliers", body).await;
+        assert_eq!(status, StatusCode::CREATED, "{s}");
+        id(&s).parse().expect("uuid")
+    }
+}
+
+fn kinds(steps: &[Value]) -> Vec<&str> {
+    steps
+        .iter()
+        .map(|s| s["step"].as_str().expect("step"))
+        .collect()
 }
 
 fn id(v: &Value) -> &str {
@@ -179,7 +164,7 @@ async fn a_filled_template_becomes_approved_stock_items_with_suppliers(pool: PgP
     let s = Staff::new(&w).await;
     let supplier = s.supplier("SYN01", "Synthetic Supplies Ltd").await;
 
-    let run = s.parsed(ROWS).await;
+    let run = s.upload(ROWS).await;
     assert_eq!(
         (
             &run["parse_summary"]["candidates"],
@@ -189,15 +174,22 @@ async fn a_filled_template_becomes_approved_stock_items_with_suppliers(pool: PgP
     );
     assert_eq!(
         run["parse_summary"]["reasons"],
-        json!({"example_row": 1, "unit_unknown": 1, "form_unmapped": 1})
+        json!({"example_row": 1, "unit_unknown": 1, "form_needs_review": 1})
     );
     assert_eq!(
         run["parse_summary"]["unmapped_forms"],
-        json!([{"wording": "Powder", "rows": 1}])
+        json!([]),
+        "the template's own forms need no mapping"
     );
 
+    let created = s.create(&run).await;
     assert_eq!(
-        s.drafted(&run).await,
+        kinds(&created),
+        ["draft", "submit"],
+        "sent for approval too"
+    );
+    assert_eq!(
+        created[0]["draft_summary"],
         json!({"drafted": 5, "linked": 0, "in_review": 3, "created": {
             "manufacturer": 2, "brand": 3, "ingredient": 2, "formulation": 2,
             "product": 4, "sku": 5, "sku_uom": 5,
@@ -205,8 +197,7 @@ async fn a_filled_template_becomes_approved_stock_items_with_suppliers(pool: PgP
         "SYN-1 and SYN-2 are one product in two packs"
     );
 
-    let submitted = s.step(&s.buyer, &run, "submit").await;
-    assert_eq!(submitted["batch"]["left_out"], json!([]), "{submitted}");
+    assert_eq!(created[1]["batch"]["left_out"], json!([]));
     let own = s
         .keyed(
             &s.buyer,
@@ -215,7 +206,18 @@ async fn a_filled_template_becomes_approved_stock_items_with_suppliers(pool: PgP
         )
         .await;
     assert_eq!(own.0, StatusCode::FORBIDDEN, "a second person approves");
-    let approved = s.step(&s.head, &run, "approve").await;
+    let steps = s.steps(&s.head, &run, "approve").await;
+    assert_eq!(kinds(&steps), ["approve", "link"], "suppliers follow");
+    let (approved, linked) = (&steps[0], &steps[1]);
+    assert_eq!(
+        approved["requested_by"],
+        s.user_id(&s.head).await.to_string()
+    );
+    assert_eq!(
+        linked["requested_by"],
+        s.user_id(&s.buyer).await.to_string(),
+        "the approver may not keep suppliers; whoever created the products may"
+    );
     assert_eq!(
         approved["batch"]["left_out"],
         json!([]),
@@ -280,7 +282,6 @@ async fn a_filled_template_becomes_approved_stock_items_with_suppliers(pool: PgP
         ]
     );
 
-    let linked = s.step(&s.buyer, &run, "link").await;
     let summary = &linked["link_summary"];
     assert_eq!(
         (
@@ -315,7 +316,7 @@ async fn a_filled_template_becomes_approved_stock_items_with_suppliers(pool: PgP
 
     // The missing supplier is added and the step asked for again.
     s.supplier("SYN02", "Nobody Known").await;
-    let again = s.step(&s.buyer, &run, "link").await;
+    let again = &s.steps(&s.buyer, &run, "link").await[0];
     assert_eq!(
         again["link_summary"],
         json!({"linked": 1, "already": 3, "without_supplier": 1, "not_linked": []})
@@ -326,20 +327,26 @@ async fn a_filled_template_becomes_approved_stock_items_with_suppliers(pool: PgP
 async fn a_later_file_finds_items_by_their_code(pool: PgPool) {
     let w = World::new(pool).await;
     let s = Staff::new(&w).await;
-    let first = s.parsed(ROWS).await;
+    let first = s.upload(ROWS).await;
     s.drafted(&first).await;
+    // Everything in this file is known: nothing to send for approval.
+    let same = s
+        .upload("SYN-1,Synbrand,Synthol,500 mg,Tablet,Box,100,Tablet,,,Synthetic Labs,\n")
+        .await;
+    assert_eq!(kinds(&s.create(&same).await), ["draft"]);
 
     // SYN-1 written differently is still SYN-1; SYN-8 is the same maker, brand and
     // medicine in a new pack; SYN-9 is SYN-4's very item under a new code.
     let next = s
-        .parsed(
+        .upload(
             "syn-1,Synbrand Renamed,Synthol,250 mg,Tablet,Box,50,Tablet,,,Synthetic Labs,\n\
              SYN-8,synbrand,SYNTHOL,500mg,Tablet,Box,30,Tablets,,,SYNTHETIC LABS,\n\
              SYN-9,Combosyn,Synthol + Testine,200/40 mg per 5 ml,Syrup,Bottle,1,Bottle,,,,\n",
         )
         .await;
+    let created = s.create(&next).await;
     assert_eq!(
-        s.drafted(&next).await,
+        created[0]["draft_summary"],
         json!({"drafted": 1, "linked": 2, "in_review": 0, "created": {"sku": 1, "sku_uom": 1}})
     );
     assert_eq!(s.scalar::<i64>("SELECT count(*) FROM skus").await, 6);
@@ -349,9 +356,8 @@ async fn a_later_file_finds_items_by_their_code(pool: PgPool) {
         0
     );
     // Only what this run drafted is its to submit: the first run's records are not.
-    let submitted = s.step(&s.buyer, &next, "submit").await;
     assert_eq!(
-        submitted["batch"]["reviewed"],
+        created[1]["batch"]["reviewed"],
         json!({"sku": 1, "sku_uom": 1})
     );
 }
@@ -370,7 +376,7 @@ async fn suppliers_are_linked_only_to_approved_items_and_only_when_certain(pool:
         .await
         .expect("deactivated");
     let run = s
-        .parsed(
+        .upload(
             "SYN-1,Syn A,Synthol,1 mg,Tablet,Box,10,Tablet,,,,Synthetic Supplies Ltd\n\
              SYN-2,Syn B,Synthol,1 mg,Tablet,Box,10,Tablet,,,,Twin Supplies\n\
              SYN-3,Syn C,Synthol,1 mg,Tablet,Box,10,Tablet,,,,Gone Supplies\n",
@@ -399,14 +405,12 @@ async fn suppliers_are_linked_only_to_approved_items_and_only_when_certain(pool:
             .map(|r| r["reason"].as_str().expect("reason").to_owned())
             .collect::<Vec<_>>()
     };
-    let before = s.step(&s.buyer, &run, "link").await;
+    let before = s.steps(&s.buyer, &run, "link").await;
     assert_eq!(
-        reasons(&before),
+        reasons(&before[0]),
         ["UNVERIFIED_SKU", "SUPPLIER_AMBIGUOUS", "SUPPLIER_INACTIVE"]
     );
-    s.step(&s.buyer, &run, "submit").await;
-    s.step(&s.head, &run, "approve").await;
-    let after = s.step(&s.buyer, &run, "link").await;
+    let after = s.steps(&s.head, &run, "approve").await.remove(1);
     assert_eq!(after["link_summary"]["linked"], 1);
     assert_eq!(reasons(&after), ["SUPPLIER_AMBIGUOUS", "SUPPLIER_INACTIVE"]);
 
@@ -415,7 +419,7 @@ async fn suppliers_are_linked_only_to_approved_items_and_only_when_certain(pool:
         .execute(&w.pool)
         .await
         .expect("stopped");
-    let stopped = s.step(&s.buyer, &run, "link").await;
+    let stopped = s.steps(&s.buyer, &run, "link").await.remove(0);
     assert_eq!(stopped["link_summary"]["already"], 1);
     assert_eq!(
         s.scalar::<i64>("SELECT count(*) FROM supplier_items WHERE active")
@@ -424,21 +428,102 @@ async fn suppliers_are_linked_only_to_approved_items_and_only_when_certain(pool:
     );
 }
 
+/// Neither the approver nor someone who has since lost the permission links suppliers.
+#[sqlx::test(migrations = "../../migrations")]
+async fn suppliers_are_linked_by_themselves_only_for_someone_who_still_may(pool: PgPool) {
+    let w = World::new(pool).await;
+    let s = Staff::new(&w).await;
+    s.supplier("SYN01", "Synthetic Supplies Ltd").await;
+    let run = s.upload(ROWS).await;
+    s.create(&run).await;
+    sqlx::query(
+        "DELETE FROM membership_roles r USING memberships m
+         WHERE m.id = r.membership_id AND m.user_id = $1",
+    )
+    .bind(s.user_id(&s.buyer).await)
+    .execute(&w.pool)
+    .await
+    .expect("roles removed");
+
+    let path = format!("/api/v1/imports/{}/approve", id(&run));
+    let (status, step) = s.keyed(&s.head, &path, json!({})).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{step}");
+    assert_eq!(w.run_jobs().await, 1, "approved, and nothing after it");
+    assert_eq!(
+        s.scalar::<i64>("SELECT count(*) FROM skus WHERE status = 'approved'")
+            .await,
+        5
+    );
+    assert_eq!(
+        s.scalar::<i64>("SELECT count(*) FROM supplier_items").await,
+        0
+    );
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn cold_chain_is_kept_with_the_product(pool: PgPool) {
+    let w = World::new(pool).await;
+    let s = Staff::new(&w).await;
+    let header = HEADER.replace(
+        "Main supplier",
+        "Main supplier,\"Cold chain\n(keep in the fridge?)\"",
+    );
+    let run = s
+        .upload_file(&format!(
+            "{header}\
+             SYN-1,Syn A,Synthol,1 mg,Tablet,Box,10,Tablet,,,,,Yes\n\
+             SYN-2,Syn A,Synthol,1 mg,Tablet,Box,20,Tablet,,,,,Yes\n\
+             SYN-3,Syn B,Synthol,1 mg,Tablet,Box,10,Tablet,,,,,No\n\
+             SYN-4,Syn C,Synthol,1 mg,Tablet,Box,10,Tablet,,,,,Perhaps\n"
+        ))
+        .await;
+    assert_eq!(
+        run["parse_summary"]["reasons"],
+        json!({"cold_chain_unreadable": 1})
+    );
+    s.create(&run).await;
+    let cold: Vec<(String, i32)> = sqlx::query_as(
+        "SELECT p.original_label, pp.version
+         FROM product_profiles pp JOIN products p ON p.id = pp.product_id WHERE pp.cold_chain",
+    )
+    .fetch_all(&w.pool)
+    .await
+    .expect("profiles");
+    assert_eq!(cold, [("Syn A".to_owned(), 1)], "once for its two packs");
+    assert_eq!(
+        s.scalar::<i64>(
+            "SELECT count(*) FROM audit_events WHERE action = 'products.profile.updated'"
+        )
+        .await,
+        1
+    );
+}
+
 #[sqlx::test(migrations = "../../migrations")]
 async fn a_draft_item_with_its_pack_keeps_its_base_unit(pool: PgPool) {
     let w = World::new(pool).await;
     let s = Staff::new(&w).await;
     let run = s
-        .parsed("SYN-1,Syn A,Synthol,1 mg,Tablet,Box,10,Tablet,,,,\n")
+        .upload("SYN-1,Syn A,Synthol,1 mg,Tablet,Box,10,Tablet,,,,\n")
         .await;
     s.drafted(&run).await;
     let sku: Uuid = s.scalar("SELECT id FROM skus").await;
     let product: Uuid = s.scalar("SELECT product_id FROM skus").await;
+    // Created products go straight for approval; the second person sends this one back.
+    let (status, back) = s
+        .keyed(
+            &s.head,
+            &format!("/api/v1/catalogue/skus/{sku}/reject"),
+            json!({"expected_version": 2, "comment": "wrong pack name"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{back}");
+    let version = back["version"].clone();
     let change = |base: &str, presentation: &str| {
         Call::put(format!("/api/v1/catalogue/skus/{sku}"))
             .token(&s.buyer.token)
             .json(
-                json!({"expected_version": 1, "product_id": product, "base_unit": base,
+                json!({"expected_version": version, "product_id": product, "base_unit": base,
                          "presentation": presentation}),
             )
             .send(&w.app)
@@ -549,7 +634,7 @@ async fn drafting_takes_one_lock_and_waits_for_other_writers(pool: PgPool) {
     .await
     .expect("a trigger that counts locks at the commit");
 
-    let run = staff.parsed(ROWS).await;
+    let run = staff.upload(ROWS).await;
     // Someone adding a record by hand, not yet committed.
     let mut other = w.pool.begin().await.expect("begin");
     sqlx::query(

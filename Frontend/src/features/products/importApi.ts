@@ -4,7 +4,6 @@
 
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, call, type ApiError, type Schemas } from "../../api/client";
-import { newIdempotencyKey } from "../../lib/idempotency";
 import { catalogueKey } from "./api";
 import { fileNameOf, saveFile } from "./pricingApi";
 
@@ -209,25 +208,6 @@ export function useReviewMapping() {
         }),
       ),
     onSuccess: () => qc.invalidateQueries({ queryKey: [...importKey, "mappings"] }),
-  });
-}
-
-/** Propose several mappings, one after another; stops at the first that is refused. */
-export function useProposeMappings() {
-  const qc = useQueryClient();
-  return useMutation<number, ApiError, FormMappingRequest[]>({
-    mutationFn: async (bodies) => {
-      for (const body of bodies)
-        await call(
-          api.POST("/api/v1/imports/form-mappings", {
-            params: { header: { "Idempotency-Key": newIdempotencyKey() } },
-            body,
-          }),
-        );
-      return bodies.length;
-    },
-    // Those before a refusal are saved, so the list is read again either way.
-    onSettled: () => qc.invalidateQueries({ queryKey: [...importKey, "mappings"] }),
   });
 }
 

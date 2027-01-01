@@ -73,6 +73,16 @@ function parseCsv(text: string): string[][] {
     .map((l) => l.split(",").map((c) => c.trim()));
 }
 
+/** A few of the template's own forms, which the API knows without a mapping. */
+const TEMPLATE_FORMS: Record<string, "medicine" | "other" | "review"> = {
+  tablet: "medicine",
+  capsule: "medicine",
+  syrup: "medicine",
+  gel: "medicine",
+  "not a medicine": "other",
+  powder: "review",
+};
+
 /** Where the dosage form and the strength are in a row of each kind. */
 function columnsOf(run: Run) {
   return run.kind === "product_template" ? { form: 4, strength: 3 } : { form: 4, strength: 2 };
@@ -88,10 +98,13 @@ function parse(state: RunState) {
     const reasons: string[] = [];
     if (state.run.kind === "product_template" && /^example[ \d]*$/i.test(cells[0] ?? ""))
       return { reasons: ["example_row"] };
-    const mapping = approved.get(key(cells[at.form] ?? ""));
-    if (!mapping) reasons.push("form_unmapped");
-    else if (mapping.outcome === "review") reasons.push("form_needs_review");
-    if (!cells[at.strength] && mapping?.outcome !== "other") reasons.push("strength_missing");
+    const form = key(cells[at.form] ?? "");
+    const outcome =
+      approved.get(form)?.outcome ??
+      (state.run.kind === "product_template" ? TEMPLATE_FORMS[form] : undefined);
+    if (!outcome) reasons.push("form_unmapped");
+    else if (outcome === "review") reasons.push("form_needs_review");
+    if (!cells[at.strength] && outcome !== "other") reasons.push("strength_missing");
     return { reasons };
   });
   const reasons: Record<string, number> = {};
@@ -155,6 +168,30 @@ function linkSuppliers(state: RunState): NonNullable<Step["link_summary"]> {
   };
 }
 
+function mayLink(userId: string): boolean {
+  return personas.some(
+    (p) =>
+      !("error" in p.me) &&
+      p.me.user_id === userId &&
+      ["imports.stage", "procurement.supplier.manage"].every((perm) =>
+        (p.me as Schemas["MeResponse"]).organization_permissions.includes(perm),
+      ),
+  );
+}
+
+/** What follows a finished step of a template by itself, as the API does. */
+function queueNext(state: RunState, done: Step) {
+  if (state.run.kind !== "product_template") return;
+  const made = (counts: Record<string, number> | undefined) => Object.keys(counts ?? {}).length > 0;
+  if (done.step === "draft" && made(done.draft_summary?.created))
+    queue(state.run.id, "submit", done.requested_by);
+  if (done.step === "approve" && made(done.batch?.reviewed)) {
+    const drafter = steps.find((s) => s.run_id === state.run.id && s.step === "draft");
+    const linker = [drafter?.requested_by, done.requested_by].find((u) => u && mayLink(u));
+    if (linker) queue(state.run.id, "link", linker);
+  }
+}
+
 /** Background steps finish the next time anyone looks. */
 function finishQueued(state: RunState) {
   for (const s of steps.filter((x) => x.run_id === state.run.id && x.status === "queued")) {
@@ -202,6 +239,7 @@ function finishQueued(state: RunState) {
           : [],
       };
     }
+    queueNext(state, s);
   }
 }
 
@@ -298,6 +336,7 @@ export const importHandlers = [
       parsed: null,
     };
     runs.push(state);
+    if (state.run.kind === "product_template") parse(state);
     return HttpResponse.json(state.run, { status: 201 });
   }),
 

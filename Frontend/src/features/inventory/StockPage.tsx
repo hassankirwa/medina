@@ -235,11 +235,13 @@ function StockTable({ items }: { items: ProductListItem[] }) {
   const th = "border-b border-line px-3 py-3 whitespace-nowrap";
   return (
     <div className="relative hidden max-h-[70vh] overflow-auto rounded-lg border border-line bg-white md:block">
-      <table className="w-full min-w-[60rem] border-separate border-spacing-0 text-sm">
+      <table className="w-full min-w-[76rem] border-separate border-spacing-0 text-sm">
         <caption className="sr-only">Stock on hand by product</caption>
         <thead className="sticky top-0 z-10 bg-brand-50 text-xs font-semibold text-ink-muted">
           <tr>
             <th className={clsx(th, "sticky left-0 z-20 bg-brand-50 text-left")}>Product</th>
+            <th className={clsx(th, "text-left")}>Brand name</th>
+            <th className={clsx(th, "text-left")}>Generic name</th>
             <th className={clsx(th, "text-left")}>Category</th>
             <th className={clsx(th, "text-right")}>On hand</th>
             <th className={clsx(th, "text-right")}>Sellable</th>
@@ -273,6 +275,10 @@ function StockTable({ items }: { items: ProductListItem[] }) {
                     {p.skus.map((s) => s.stock_code).join(", ") || "No approved SKU"}
                     {units && ` · in ${units}`}
                   </span>
+                </td>
+                <td className={clsx(td, "font-semibold text-ink")}>{p.brand_name ?? "—"}</td>
+                <td className={clsx(td, "min-w-40 whitespace-normal")}>
+                  {p.generic_names.join(" + ") || "—"}
                 </td>
                 <td className={td}>{p.category?.name ?? "—"}</td>
                 <td className={clsx(td, "text-right")}>{qty(p.on_hand)}</td>

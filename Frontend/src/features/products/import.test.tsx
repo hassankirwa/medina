@@ -106,75 +106,73 @@ describe("catalogue import (Products → Import)", () => {
     expect(await screen.findByText(/submitted\./, {}, { timeout: 5000 })).toBeVisible();
   });
 
-  it("takes a filled-in product template to linked suppliers", async () => {
-    // Synthetic rows: ready, ready with an unknown supplier, an example, a form to map.
-    const template =
-      "Item code,BRAND NAME,GENERIC NAME,STRENGTH,Form,Sold by the,Pieces in each,One piece is a,Manufacturer,Main supplier\n" +
-      "EXAMPLE 1,Panadol,Paracetamol,500 mg,Tablet,Box,100,Tablet,Example Maker,Example Supplier\n" +
-      "SYN-1,Synbrand,Testamol,500 mg,Tablet,Box,100,Tablet,Synthetic Labs,Synthetic Supplies\n" +
-      "SYN-2,Synbrand,Testamol,250 mg,Tablet,Box,100,Tablet,Synthetic Labs,Unknown Supplies\n" +
-      "SYN-3,Syngel,Testamol,1%,Gel,Tube,1,Tube,,\n";
-    signInAs("superadmin", "/products/import");
+  // Synthetic rows: ready, ready with an unknown supplier, an example, an unknown form.
+  const TEMPLATE =
+    "Item code,BRAND NAME,GENERIC NAME,STRENGTH,Form,Sold by the,Pieces in each,One piece is a,Manufacturer,Main supplier\n" +
+    "EXAMPLE 1,Panadol,Paracetamol,500 mg,Tablet,Box,100,Tablet,Example Maker,Example Supplier\n" +
+    "SYN-1,Synbrand,Testamol,500 mg,Tablet,Box,100,Tablet,Synthetic Labs,Synthetic Supplies\n" +
+    "SYN-2,Synbrand,Testamol,250 mg,Tablet,Box,100,Tablet,Synthetic Labs,Unknown Supplies\n" +
+    "SYN-3,Synpaste,Testamol,1%,Paste,Tube,1,Tube,,\n";
+
+  async function uploadTemplate() {
     expect(await screen.findByLabelText("File holds")).toHaveValue("product_template");
     expect(screen.getByRole("button", { name: "Download template" })).toBeVisible();
     await userEvent.upload(
       screen.getByLabelText("Excel or CSV file"),
-      new File([template], "products.csv", { type: "text/csv" }),
+      new File([TEMPLATE], "products.csv", { type: "text/csv" }),
     );
     await userEvent.click(screen.getByRole("button", { name: "Upload" }));
-    await userEvent.click(await screen.findByRole("button", { name: "Read the rows" }));
-    expect(await screen.findByRole("button", { name: /^Example row/ })).toBeVisible();
-    const rows = screen.getByRole("table", { name: "Rows of products.csv" });
+  }
+
+  it("takes a product template to linked suppliers in three presses", async () => {
+    signInAs("buyer", "/products/import");
+    await uploadTemplate(); // 1: read at once
+    expect(await screen.findByText(/^2 ready\. 2 not: fix them in your file/)).toBeVisible();
+    expect(screen.getByRole("button", { name: /^Example row/ })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Read the rows" })).toBeNull();
+    const rows = await screen.findByRole("table", { name: "Rows of products.csv" });
     expect(within(rows).getAllByRole("row")[1]).toHaveTextContent(/^2EXAMPLE 1/);
 
-    await userEvent.click(screen.getByRole("button", { name: "Make drafts" }));
-    await userEvent.click(
-      within(await screen.findByRole("dialog")).getByRole("button", { name: "Make drafts" }),
-    );
-    await userEvent.click(
-      await screen.findByRole("button", { name: "Submit drafts for review" }, { timeout: 5000 }),
-    );
+    await userEvent.click(screen.getByRole("button", { name: "Create 2 products" })); // 2
+    // Sent for approval without another press; the buyer can't approve.
     expect(
-      await screen.findByText(/2 stock items · 2 pack sizes submitted/, {}, { timeout: 5000 }),
+      await screen.findByText(/2 stock items · 2 pack sizes submitted/, {}, { timeout: 8000 }),
     ).toBeVisible();
-    expect(screen.queryByRole("button", { name: "Link suppliers" })).toBeNull();
+    expect(await screen.findByText(/^Waiting for a second person to approve/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: /Approve|Send for approval|Link/ })).toBeNull();
 
-    // The drafter's own approval approves nothing, so it is still the next step.
-    await userEvent.click(screen.getByRole("button", { name: "Approve drafts" }));
-    expect(await screen.findByText(/Nothing new approved/, {}, { timeout: 5000 })).toBeVisible();
-    expect(screen.getByText(/^Next: a second person approves/)).toBeVisible();
-    expect(screen.queryByRole("button", { name: "Link suppliers" })).toBeNull();
-
-    // A second person approves; they may not keep suppliers.
     signInAs("head", "/products/import");
     await userEvent.click(await screen.findByRole("link", { name: /products\.csv/ }));
-    await userEvent.click(await screen.findByRole("button", { name: "Approve drafts" }));
-    expect(await screen.findByText(/pack sizes approved/, {}, { timeout: 5000 })).toBeVisible();
-    expect(screen.queryByRole("button", { name: "Link suppliers" })).toBeNull();
+    await userEvent.click(await screen.findByRole("button", { name: "Approve" })); // 3
+    expect(
+      await screen.findByText(/^1 item linked to a supplier/, {}, { timeout: 8000 }),
+    ).toBeVisible();
+    expect(await screen.findByText(/^Done\. The products are approved/)).toBeVisible();
+    // Someone who may not keep suppliers has nothing left to press.
+    expect(screen.queryByRole("button", { name: /Link suppliers|^Approve/ })).toBeNull();
 
     signInAs("buyer", "/products/import");
     await userEvent.click(await screen.findByRole("link", { name: /products\.csv/ }));
-    await userEvent.click(await screen.findByRole("button", { name: "Link suppliers" }));
-    expect(
-      await screen.findByText(/^1 item linked to a supplier/, {}, { timeout: 5000 }),
-    ).toBeVisible();
-    await userEvent.click(screen.getByText("1 not linked: settle them and link again"));
+    await userEvent.click(await screen.findByText("1 not linked: settle them and link again"));
     expect(screen.getByText(/Row 4, SYN-2 · “Unknown Supplies”/)).toBeVisible();
-    expect(await screen.findByRole("button", { name: "Link again" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Link suppliers again" })).toBeVisible();
+  }, 30_000);
+
+  it("never offers approval to whoever created the products", async () => {
+    signInAs("superadmin", "/products/import");
+    await uploadTemplate();
+    await userEvent.click(await screen.findByRole("button", { name: "Create 2 products" }));
+    expect(
+      await screen.findByText(/You can't approve products you created/, {}, { timeout: 8000 }),
+    ).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
   }, 20_000);
 
-  it("proposes the template's forms together and approves them together", async () => {
-    signInAs("buyer", "/products/import/mappings");
-    // "Tablet" has a mapping already.
-    await userEvent.click(await screen.findByRole("button", { name: "Propose all 22" }));
-    expect(await screen.findByText(/All proposed/)).toBeVisible();
-    expect(screen.getByRole("heading", { name: "Waiting for approval (22)" })).toBeVisible();
-    expect(screen.queryByRole("button", { name: /Approve all/ })).toBeNull();
-
-    signInAs("head", "/products/import/mappings");
-    await userEvent.click(await screen.findByRole("button", { name: "Approve all 22" }));
-    expect(await screen.findByRole("heading", { name: "Approved (23)" })).toBeVisible();
-    expect(screen.queryByRole("button", { name: /Approve all/ })).toBeNull();
-    expect(screen.queryByRole("heading", { name: "Forms in the product template" })).toBeNull();
+  it("asks for a mapping only for a form the template does not have", async () => {
+    signInAs("buyer", "/products/import");
+    await uploadTemplate();
+    expect(await screen.findByText("“Paste”")).toBeVisible();
+    expect(screen.queryByText("“Tablet”")).toBeNull();
+    expect(screen.getByRole("button", { name: "Check again" })).toBeVisible();
   });
 });

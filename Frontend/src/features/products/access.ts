@@ -16,6 +16,8 @@ export interface CatalogueAccess {
   importStage: boolean;
   /** Catalogue import: approve dosage-form mappings (`imports.approve`). */
   importApprove: boolean;
+  /** Link imported items to suppliers (`procurement.supplier.manage`). */
+  supplierManage: boolean;
   /** Post stock adjustments (`inventory.adjust.post`). */
   adjust: boolean;
   /** Selling prices: `pricing.quote` at a branch, `pricing.manage` or `pricing.approve`. */
@@ -48,6 +50,7 @@ export function catalogueAccess(me: Me): CatalogueAccess {
     audit: p.has("audit.read"),
     importStage: p.has("imports.stage"),
     importApprove: p.has("imports.approve"),
+    supplierManage: p.has("procurement.supplier.manage"),
     adjust: p.has("inventory.adjust.post"),
     prices: cost || anywhere(me, "pricing.quote"),
     cost,

@@ -24,6 +24,9 @@ export const SuppliersPage = lazy(() =>
 export const SupplierDetailPage = lazy(() =>
   import("./SuppliersPage").then((m) => ({ default: m.SupplierDetailPage })),
 );
+export const SupplierImportPage = lazy(() =>
+  import("./SupplierImportPage").then((m) => ({ default: m.SupplierImportPage })),
+);
 export const ReceiptsPage = lazy(() =>
   import("./ReceivingPage").then((m) => ({ default: m.ReceiptsPage })),
 );

@@ -71,8 +71,20 @@ pub fn decide_base_unit_change(
     })
 }
 
+/// A draft SKU an import made already has its units, which count in its base unit.
+pub fn base_unit_change_with_units() -> AppError {
+    AppError::Precondition {
+        code: "BASE_UNIT_LOCKED",
+        message: "the base unit cannot change while the SKU has units that count in it; draft a \
+                  new SKU instead"
+            .into(),
+    }
+}
+
 /// Units are added to an approved SKU only. A SKU in draft or review may still change its
-/// base unit, which would silently change what every unit converts to.
+/// base unit, which would silently change what every unit converts to. An import drafts a
+/// new SKU together with its unit; that SKU's base unit is then fixed
+/// ([`base_unit_change_with_units`]).
 pub fn ensure_sku_takes_units(status: CatalogueStatus) -> AppResult<()> {
     if status == CatalogueStatus::Approved {
         return Ok(());

@@ -202,6 +202,49 @@ Say: "Sold below list price, so the head decides." Your own order skips this, be
 | Stock overview | `head.main` | **Inventory** | "Everything we hold, and what needs attention." |
 | Stock take | `warehouse` counts, `head.main` approves | Inventory → **Stock take** | "Counters don't see the expected number." |
 
+## Test the four imports yourself (local Docker)
+
+| Login | Used for |
+| --- | --- |
+| `admin@medina.test` | Everything except the two approvals |
+| `admin2@medina.test` | The two approvals. Even an admin can't approve their own work |
+
+Password for both: `medina-dev-password`. Use a second browser for `admin2`. Working branch: Nairobi.
+
+**Files:** the four in [import_samples/](import_samples/). All made up. Load them in this order, because products look for their suppliers.
+
+| # | User | Find it by | Do | You should see |
+| --- | --- | --- | --- | --- |
+| 1 | `admin` | Procurement → **Suppliers** → **Import** | Choose `sample_suppliers.xlsx`, **Check file**. | 2 ready, 1 possible duplicate. Nothing is created yet. |
+| 2 | `admin` | Same page | **Create 2 suppliers**. | *2 suppliers created, 1 row left out.* The one without a code gets a `SUP-…` code. |
+| 3 | `admin` | **Customers** → **Import** | Choose `sample_customers.xlsx`, **Check file**, **Create 3 customers**. | *3 customers created.* The credit limit waits for approval; it is not set. |
+| 4 | `admin` | **User Administration** → **Import employees** | Choose `sample_employees.xlsx`, **Check file**. | 2 ready, 1 needs your tick (a director), 1 left out (doesn't use the system). |
+| 5 | `admin` | Same page | Tick **This is right: invite**, then **Invite 3 people**. | *3 people invited, 1 row left out.* |
+| 6 | `admin` | **Products** → **Import** → **Dosage-form mappings** | **Propose all**. | *All proposed.* Needed once per system. |
+| 7 | `admin2` | Same page | **Approve all**. | Nothing left waiting. |
+| 8 | `admin` | **Products** → **Import** | Choose `sample_products.xlsx`, **Upload**, **Read the rows**. | 4 ready, 1 in review: its strength says `500` with no unit. |
+| 9 | `admin` | Same page | **Make drafts**, then **Submit drafts for review**. | 4 stock items and 4 pack sizes. |
+| 10 | `admin` | Same page | **Approve drafts**. | *Nothing new approved*: these are your own drafts. |
+| 11 | `admin2` | **Products** → **Import** → `sample_products.xlsx` | **Approve drafts**. | Everything approved. |
+| 12 | `admin` | Same page (refresh) | **Link suppliers**, then open *1 not linked*. | 3 linked. 1 names a supplier Medina doesn't have. |
+| 13 | `admin` | Procurement → **Suppliers** → **New supplier** | Code `SAMPLE-S4`, name `Sample Missing Supplier (demo)`. | The supplier is in the list. |
+| 14 | `admin` | Back on the import page | **Link again**. | *1 item linked to a supplier; 3 linked before.* |
+
+**Check the result**
+
+- [ ] Products → search `Samplebrand`: one product, two packs (100 and 10 tablets), no price, no stock.
+- [ ] Suppliers → **Sample Pharma Ltd (demo)**: both packs are listed, ready to order.
+- [ ] Upload `sample_products.xlsx` again: *This file was uploaded before*. Nothing is added twice.
+
+**Good to know**
+
+- Prices, buying price and VAT stay in the file. They are not loaded yet.
+- Invited people can't sign in until someone makes their Keycloak login.
+- Suppliers and customers can't be deleted. To practise again from the start, do the clean start above.
+- To try your own rows, fill in a blank file from [templates/](templates/) and delete the example rows.
+
+---
+
 ## If it goes wrong
 
 | You see | Do |
@@ -217,6 +260,7 @@ Say: "Sold below list price, so the head decides." Your own order skips this, be
 | Sign-in loops | Use `localhost`, not `127.0.0.1`. |
 | `warehouse.a` can't sign in | Older Keycloak data: add the user with the command in `Backend/docs/runbooks/local-development.md`, then run `dev seed`. |
 | Stuck on Loading… | `docker compose up -d` |
+| Nothing starts, and `docker compose logs cli` says migration `20261227000001` is missing | Your data is from before the pay-first change was removed. Do the clean start. |
 | "Stock hold has expired", or empty sales and finance screens | Run `demo-seed` again. |
 | No cost, or `NO_COST` on dispatch | Old data: do the clean start before the next demo. |
 | Anything else | `docker compose logs --since 10m api` shows recent API errors. |

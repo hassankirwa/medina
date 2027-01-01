@@ -280,7 +280,7 @@ async fn every_organization_gets_the_unit_list(pool: PgPool) {
             "SELECT string_agg(code, ',' ORDER BY code) FROM inventory_units WHERE organization_id = '{org}'"
         )
     };
-    let seeded = "ampoule,bottle,box,capsule,carton,pack,piece,sachet,strip,tablet,tube,vial";
+    let seeded = "ampoule,bottle,box,capsule,carton,pack,pessary,piece,sachet,strip,suppository,tablet,tube,vial";
     assert_eq!(db.scalar(&units(db.org)).await, seeded);
     assert_eq!(db.scalar(&units(db.other_org)).await, seeded);
     // Every seeded unit is discrete; no pack sizes or factors are seeded.

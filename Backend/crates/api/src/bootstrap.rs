@@ -35,11 +35,12 @@ const MAX_BODY_BYTES: usize = 256 * 1024;
 fn api_v1() -> Router<AppState> {
     use routes::{
         audit, branches, catalogue, collections, counts, credit, credit_notes, customer_hub,
-        customer_imports, customer_payments, customers, delivery_runs, finance, finance_settings,
-        goods_receipts, imports, invoices, me, month_end, opening_invoices, payables, payment_runs,
-        pick_lists, price_agreements, prices, pricing, products, purchase_orders, receivables,
-        sales_orders, search, statement_runs, statements, stock, supplier_bills, suppliers, tasks,
-        telesales, transfers, users, vat_relief, warehouse, write_offs,
+        customer_imports, customer_payments, customers, delivery_runs, employee_imports, finance,
+        finance_settings, goods_receipts, imports, invoices, me, month_end, opening_invoices,
+        payables, payment_runs, pick_lists, price_agreements, prices, pricing, products,
+        purchase_orders, receivables, sales_orders, search, statement_runs, statements, stock,
+        supplier_bills, supplier_imports, suppliers, tasks, telesales, transfers, users,
+        vat_relief, warehouse, write_offs,
     };
     Router::new()
         .route("/me", get(me::me))
@@ -597,6 +598,23 @@ fn api_v1() -> Router<AppState> {
             "/customer-imports/{import_id}/apply",
             post(customer_imports::apply),
         )
+        .route(
+            "/supplier-imports",
+            get(supplier_imports::list)
+                .post(supplier_imports::check)
+                .layer(DefaultBodyLimit::max(
+                    medina_application::price_import::MAX_IMPORT_BYTES,
+                )),
+        )
+        .route(
+            "/supplier-imports/template",
+            get(supplier_imports::template),
+        )
+        .route("/supplier-imports/{import_id}", get(supplier_imports::get))
+        .route(
+            "/supplier-imports/{import_id}/apply",
+            post(supplier_imports::apply),
+        )
         .route("/suppliers", get(suppliers::list).post(suppliers::create))
         .route(
             "/suppliers/{supplier_id}",
@@ -817,6 +835,23 @@ fn api_v1() -> Router<AppState> {
             post(transfers::resolve),
         )
         .route("/roles", get(users::roles))
+        .route(
+            "/employee-imports",
+            get(employee_imports::list)
+                .post(employee_imports::check)
+                .layer(DefaultBodyLimit::max(
+                    medina_application::price_import::MAX_IMPORT_BYTES,
+                )),
+        )
+        .route(
+            "/employee-imports/template",
+            get(employee_imports::template),
+        )
+        .route("/employee-imports/{import_id}", get(employee_imports::get))
+        .route(
+            "/employee-imports/{import_id}/apply",
+            post(employee_imports::apply),
+        )
         .route("/users", get(users::list).post(users::invite))
         .route("/users/{user_id}", get(users::get))
         .route("/users/{user_id}/access", put(users::set_access))
@@ -859,6 +894,7 @@ fn api_v1() -> Router<AppState> {
                 )),
         )
         // Static segments win over `{run_id}`.
+        .route("/imports/product-template", get(imports::product_template))
         .route(
             "/imports/form-mappings",
             get(imports::list_mappings).post(imports::propose_mapping),

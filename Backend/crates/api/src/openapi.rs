@@ -7,11 +7,12 @@ use utoipa::{Modify, OpenApi};
 use crate::errors::ErrorBody;
 use crate::routes::{
     audit, branches, catalogue, collections, counts, credit, credit_notes, customer_hub,
-    customer_imports, customer_payments, customers, delivery_runs, finance, finance_settings,
-    goods_receipts, health, imports, invoices, me, month_end, opening_invoices, payables,
-    payment_runs, pick_lists, price_agreements, prices, pricing, products, purchase_orders,
-    receivables, sales_orders, search, statement_runs, statements, stock, supplier_bills,
-    suppliers, tasks, telesales, transfers, users, vat_relief, warehouse, write_offs,
+    customer_imports, customer_payments, customers, delivery_runs, employee_imports, finance,
+    finance_settings, goods_receipts, health, imports, invoices, me, month_end, opening_invoices,
+    payables, payment_runs, pick_lists, price_agreements, prices, pricing, products,
+    purchase_orders, receivables, sales_orders, search, statement_runs, statements, stock,
+    supplier_bills, supplier_imports, suppliers, tasks, telesales, transfers, users, vat_relief,
+    warehouse, write_offs,
 };
 
 struct BearerAuth;
@@ -38,13 +39,15 @@ impl Modify for BearerAuth {
         me::me, me::my_branches, me::select_working_branch, me::sign_out,
         branches::list, branches::create, branches::get, branches::update,
         branches::list_locations, branches::create_location,
+        employee_imports::check, employee_imports::list, employee_imports::get,
+        employee_imports::apply, employee_imports::template,
         users::roles, users::list, users::invite, users::get, users::set_access,
         users::suspend, users::reactivate, users::revoke_sessions,
         audit::list,
         catalogue::list, catalogue::create, catalogue::get, catalogue::replace,
         catalogue::review, catalogue::duplicate_flags, catalogue::resolve_flag,
         catalogue::convert, search::search,
-        imports::stage, imports::list, imports::get, imports::rows, imports::parse,
+        imports::stage, imports::product_template, imports::list, imports::get, imports::rows, imports::parse,
         imports::draft, imports::batch, imports::list_steps, imports::get_step,
         imports::list_mappings, imports::propose_mapping, imports::review_mapping,
         stock::balances, stock::postings, stock::reconciliation, stock::adjust,
@@ -63,6 +66,8 @@ impl Modify for BearerAuth {
         prices::check_price_import, prices::create_imported,
         price_agreements::list, price_agreements::get, price_agreements::create,
         price_agreements::amend, price_agreements::customer_prices,
+        supplier_imports::check, supplier_imports::list, supplier_imports::get,
+        supplier_imports::apply, supplier_imports::template,
         suppliers::list, suppliers::create, suppliers::get, suppliers::update,
         suppliers::list_items, suppliers::search_items, suppliers::create_item, suppliers::update_item,
         purchase_orders::list, purchase_orders::create, purchase_orders::get,

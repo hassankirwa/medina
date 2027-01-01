@@ -26,6 +26,8 @@ pub enum ImportKind {
     CatalogueList,
     /// The legacy manufacturer list: code and name per row (2d.R4a).
     ManufacturerList,
+    /// The product template a client fills in: product, pack and main supplier per row.
+    ProductTemplate,
 }
 
 impl ImportKind {
@@ -33,6 +35,7 @@ impl ImportKind {
         match self {
             ImportKind::CatalogueList => "catalogue_list",
             ImportKind::ManufacturerList => "manufacturer_list",
+            ImportKind::ProductTemplate => "product_template",
         }
     }
 
@@ -40,6 +43,7 @@ impl ImportKind {
         match value {
             "catalogue_list" => Some(ImportKind::CatalogueList),
             "manufacturer_list" => Some(ImportKind::ManufacturerList),
+            "product_template" => Some(ImportKind::ProductTemplate),
             _ => None,
         }
     }
@@ -146,6 +150,8 @@ pub enum ImportStepKind {
     Submit,
     /// Approve every record the run drafted that is under review ([`BatchAction::Approve`]).
     Approve,
+    /// Link a product template's approved stock items to their main suppliers.
+    Link,
 }
 
 impl ImportStepKind {
@@ -154,19 +160,20 @@ impl ImportStepKind {
             ImportStepKind::Draft => "draft",
             ImportStepKind::Submit => "submit",
             ImportStepKind::Approve => "approve",
+            ImportStepKind::Link => "link",
         }
     }
 
     pub fn parse(value: &str) -> Option<Self> {
-        [Self::Draft, Self::Submit, Self::Approve]
+        [Self::Draft, Self::Submit, Self::Approve, Self::Link]
             .into_iter()
             .find(|k| k.as_str() == value)
     }
 
-    /// The batch action a review step takes; `None` for drafting.
+    /// The batch action a review step takes; `None` for drafting and linking.
     pub fn batch(self) -> Option<BatchAction> {
         match self {
-            ImportStepKind::Draft => None,
+            ImportStepKind::Draft | ImportStepKind::Link => None,
             ImportStepKind::Submit => Some(BatchAction::Submit),
             ImportStepKind::Approve => Some(BatchAction::Approve),
         }
@@ -223,7 +230,8 @@ pub struct ImportStep {
     pub requested_at: OffsetDateTime,
     #[serde(with = "time::serde::rfc3339::option")]
     pub finished_at: Option<OffsetDateTime>,
-    /// When done: the [`DraftSummary`] of a draft step, the [`BatchReview`] of a batch.
+    /// When done: the [`DraftSummary`] of a draft step, the [`BatchReview`] of a batch, the
+    /// [`LinkSummary`] of a link step.
     pub result: Option<serde_json::Value>,
     pub error: Option<StepError>,
 }
@@ -254,10 +262,41 @@ pub struct BatchReview {
     pub left_out: Vec<LeftOut>,
 }
 
+/// A row whose stock item was not linked to its supplier, and why.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NotLinked {
+    pub row_number: i32,
+    /// File line of the row.
+    pub line: i32,
+    /// The item's code in the file.
+    pub code: String,
+    /// The supplier as the row names it.
+    pub supplier: String,
+    /// Stable code: `SUPPLIER_NOT_FOUND`, `SUPPLIER_AMBIGUOUS` (several have the name),
+    /// `SUPPLIER_INACTIVE`, `UNVERIFIED_SKU` (the stock item is not approved) or
+    /// `INVALID_UOM` (it has no approved unit to buy in).
+    pub reason: String,
+    pub message: String,
+}
+
+/// What linking a run's stock items to their suppliers did.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LinkSummary {
+    pub run_id: ImportRunId,
+    pub linked: i64,
+    /// The supplier already had the item.
+    pub already: i64,
+    /// Rows that name no supplier.
+    pub without_supplier: i64,
+    /// Rows left as they were, in file order.
+    pub not_linked: Vec<NotLinked>,
+}
+
 /// What drafting a run did.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DraftSummary {
-    /// Rows whose record (the manufacturer, or the product) is a new draft, waiting for
+    /// Rows whose record (the manufacturer, the product, or a template row's stock item) is
+    /// a new draft, waiting for
     /// submission and a second person's approval.
     pub drafted: i64,
     /// Rows whose record was already in the catalogue (same legacy code imported before,
@@ -265,8 +304,8 @@ pub struct DraftSummary {
     pub linked: i64,
     /// Rows left in review: no candidate.
     pub in_review: i64,
-    /// New drafts by kind (`ingredient`, `formulation`, `product`, `manufacturer`),
-    /// counting the ingredients and formulations a product row needed.
+    /// New drafts by kind (`ingredient`, `formulation`, `product`, `manufacturer`, `brand`,
+    /// `sku`, `sku_uom`), counting everything a row needed.
     #[serde(default)]
     pub created: BTreeMap<String, i64>,
 }
@@ -315,7 +354,7 @@ pub struct ImportRow {
     pub cells: Vec<String>,
 }
 
-/// A file read and checked by `imports::read_csv`, ready to keep.
+/// A file read and checked by `imports::read_csv` or `imports::read_template`, ready to keep.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewImportRun {
     pub kind: ImportKind,
@@ -479,7 +518,8 @@ pub trait ImportStore: Send + Sync {
     /// Asks for a long step over a run, in one transaction: claims `meta.idempotency` (a
     /// repeat returns the same step, as it is now), locks the run (`NotFound`), checks it
     /// is ready (a draft needs `expected_version` and `imports::decide_draft`; a batch
-    /// `imports::decide_batch`), refuses while another step of the run is queued
+    /// `imports::decide_batch`; a link `imports::decide_link`), refuses while another step of
+    /// the run is queued
     /// (`STEP_IN_PROGRESS`), keeps the step with `meta`'s person, session and request ID,
     /// enqueues job [`IMPORT_STEP_JOB`](crate::imports::IMPORT_STEP_JOB) for it and writes
     /// audit event `imports.run.<step>_requested`.
@@ -505,9 +545,17 @@ pub trait ImportStore: Send + Sync {
     /// A batch takes its action on every record the run drafted (not those it linked) and
     /// not already past it (`already`), one at a time through the catalogue's own review
     /// (rules, review row and audit event per record), in dependency order: manufacturers,
-    /// ingredients, formulations, products. A record the step cannot be taken on (see
+    /// brands, ingredients, formulations, products, SKUs, units. A record the step cannot be
+    /// taken on (see
     /// [`left_out_code`](crate::imports::left_out_code)) is left as it was and listed. It
     /// writes audit event `imports.run.<action>ed` with the counts.
+    ///
+    /// Linking takes each row of a product template that names a supplier: the active
+    /// supplier with that name (`name_key`) gets the row's stock item in the unit it is sold
+    /// by, preferred unless another supplier is, with the same rules and audit event as
+    /// adding it by hand. A link that is already there, in use or stopped by a person, is
+    /// left alone. Rows it cannot link are listed. It writes audit event
+    /// `imports.run.linked` with the counts, and may be asked for again.
     ///
     /// When the step is refused (any error but `Internal`), its work is undone and the step
     /// is kept `failed` with the error; an `Internal` error undoes everything and is

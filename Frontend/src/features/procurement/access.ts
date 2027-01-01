@@ -19,6 +19,10 @@ export interface ProcurementAccess {
   receive: boolean;
   /** Release or hold quarantined stock at the working branch (`inventory.quality.release`). */
   release: boolean;
+  /** Check a supplier list file (`imports.stage` and `procurement.supplier.manage`). */
+  importStage: boolean;
+  /** Apply a checked file (`imports.approve`). */
+  importApply: boolean;
 }
 
 export function procurementAccess(me: Me): ProcurementAccess {
@@ -31,6 +35,8 @@ export function procurementAccess(me: Me): ProcurementAccess {
     approve: p.has("procurement.po.approve"),
     receive: p.has("inventory.receive.post"),
     release: p.has("inventory.quality.release"),
+    importStage: p.has("imports.stage") && suppliers,
+    importApply: p.has("imports.approve"),
   };
 }
 

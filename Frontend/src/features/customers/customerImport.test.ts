@@ -4,11 +4,10 @@ import { parseCsv } from "../../mocks/customers";
 import {
   confirmedRows,
   filterCount,
-  isRowFilter,
   rowName,
   rowsFor,
   toCreate,
-} from "./customerImport";
+} from "../../components/importRows";
 import type { CustomerImport, CustomerImportRow } from "./importApi";
 import { customerAccess } from "./labels";
 
@@ -46,8 +45,6 @@ describe("customer import rows", () => {
     expect(rowsFor(rows, "duplicate").map((r) => r.row)).toEqual([4, 5]);
     expect(filterCount(run, "error")).toBe(1);
     expect(filterCount(run, "all")).toBe(5);
-    expect(isRowFilter("duplicate")).toBe(true);
-    expect(isRowFilter("bogus")).toBe(false);
   });
 
   it("confirms only ticked possible duplicates", () => {

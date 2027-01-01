@@ -114,8 +114,13 @@ pub struct ImportCounts {
 
 impl ImportCounts {
     pub fn of(rows: &[CustomerImportRow]) -> Self {
+        Self::of_statuses(rows.iter().map(|r| r.status))
+    }
+
+    pub fn of_statuses(rows: impl Iterator<Item = ImportRowStatus>) -> Self {
+        let rows: Vec<ImportRowStatus> = rows.collect();
         let n = |s: ImportRowStatus| {
-            u32::try_from(rows.iter().filter(|r| r.status == s).count()).unwrap_or(u32::MAX)
+            u32::try_from(rows.iter().filter(|r| **r == s).count()).unwrap_or(u32::MAX)
         };
         Self {
             total: u32::try_from(rows.len()).unwrap_or(u32::MAX),

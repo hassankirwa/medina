@@ -373,12 +373,14 @@ async fn adjustments_are_approved_then_posted_and_months_close_in_order(pool: Pg
 
     // ---- A1: closing November ----
 
-    // December has not ended: it can't close.
-    let (s, dec) = d.get(&d.finance, &format!("{PERIODS}/2026-12")).await;
-    assert_eq!(s, StatusCode::OK, "{dec}");
-    assert_eq!(check(&dec, "month_ended")["ok"], false, "{dec}");
+    // This month (in Nairobi) has not ended: it can't close.
+    let today = time::OffsetDateTime::now_utc() + time::Duration::hours(3);
+    let current = format!("{}-{:02}", today.year(), u8::from(today.month()));
+    let (s, now) = d.get(&d.finance, &format!("{PERIODS}/{current}")).await;
+    assert_eq!(s, StatusCode::OK, "{now}");
+    assert_eq!(check(&now, "month_ended")["ok"], false, "{now}");
     let (s, body) = d
-        .step(&d.finance, "2026-12", "request-close", &json!(0), None)
+        .step(&d.finance, &current, "request-close", &json!(0), None)
         .await;
     assert_eq!(s, StatusCode::CONFLICT, "{body}");
     assert_eq!(body["code"], "CLOSE_CHECKS", "{body}");

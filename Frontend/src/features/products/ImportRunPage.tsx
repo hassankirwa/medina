@@ -21,9 +21,20 @@ import {
   type ImportRun,
   type ImportStep,
 } from "./importApi";
-import { KIND_LABEL, RUN_STATUS_LABEL } from "./importLabels";
+import { KIND_LABEL, recordCounts, RUN_STATUS_LABEL, STEP_LABEL } from "./importLabels";
 import { collectionOf, formatDateTime, formatQty, humanize, reasonLabel } from "./labels";
 import { Facts, Loading, NoAccess, ProductsShell } from "./ProductsShell";
+
+/** Whether a step has run to any effect: a review that left every record out, such as the
+ *  drafter trying to approve their own, has not. */
+function stepDone(steps: ImportStep[], kind: ImportStep["step"]): boolean {
+  return steps.some(
+    (s) =>
+      s.step === kind &&
+      s.status === "done" &&
+      !(s.batch && s.batch.left_out.length > 0 && Object.keys(s.batch.reviewed).length === 0),
+  );
+}
 
 export function ImportRunPage({
   runId,
@@ -65,14 +76,14 @@ function RunView({
   reason?: string;
 }) {
   const steps = useImportSteps(run.id);
-  const done = (kind: ImportStep["step"]) =>
-    (steps.data ?? []).some((s) => s.step === kind && s.status === "done");
+  const done = (kind: ImportStep["step"]) => stepDone(steps.data ?? [], kind);
   const stages = [
     { label: "Uploaded", done: true },
     { label: "Read", done: run.status !== "staged" },
     { label: "Drafted", done: run.status === "drafted" },
     { label: "Submitted", done: done("submit") },
     { label: "Approved", done: done("approve") },
+    ...(run.kind === "product_template" ? [{ label: "Suppliers linked", done: done("link") }] : []),
   ];
   return (
     <div className="mx-auto max-w-6xl space-y-6">
@@ -143,11 +154,10 @@ function NextStep({ run, steps }: { run: ImportRun; steps: ImportStep[] }) {
   const idem = useIdempotencyKey();
   const [confirmDraft, setConfirmDraft] = useState(false);
   const queued = steps.find((s) => s.status === "queued");
-  const ran = (kind: ImportStep["step"]) =>
-    steps.some((s) => s.step === kind && s.status === "done");
+  const ran = (kind: ImportStep["step"]) => stepDone(steps, kind);
   const error = parse.error ?? draft.error ?? batch.error;
 
-  const runBatch = (step: "submit" | "approve") =>
+  const runBatch = (step: ImportStep["step"] & ("submit" | "approve" | "link")) =>
     batch.mutate({ step, key: idem.key() }, { onSettled: () => idem.renew() });
 
   let body: React.ReactNode;
@@ -155,7 +165,8 @@ function NextStep({ run, steps }: { run: ImportRun; steps: ImportStep[] }) {
     body = (
       <p role="status" className="flex items-center gap-2 font-semibold text-ink">
         <Loader2 aria-hidden className="size-5 animate-spin text-brand-600" />
-        {humanize(queued.step)} is running in the background. This page updates when it&apos;s done.
+        {STEP_LABEL[queued.step]} is running in the background. This page updates when it&apos;s
+        done.
       </p>
     );
   } else if (run.status !== "drafted") {
@@ -188,12 +199,18 @@ function NextStep({ run, steps }: { run: ImportRun; steps: ImportStep[] }) {
       </>
     );
   } else {
+    const linking = run.kind === "product_template" && ran("approve");
+    const mayLink = linking && access.importStage && access.supplierManage;
     body = (
       <>
         <p className="font-semibold text-ink">
           {!ran("submit")
             ? "Next: submit the drafts for review."
-            : "Next: a second person approves the drafts. Records the drafter can't approve are left for someone else."}
+            : linking
+              ? ran("link")
+                ? "Suppliers were linked. Link again after adding a missing supplier or approving more items."
+                : "Next: link the approved items to their main suppliers. Load the supplier list first."
+              : "Next: a second person approves the drafts. Records the drafter can't approve are left for someone else."}
         </p>
         <div className="flex flex-col gap-2 sm:flex-row">
           {access.draft && (
@@ -209,11 +226,21 @@ function NextStep({ run, steps }: { run: ImportRun; steps: ImportStep[] }) {
           {access.approve && ran("submit") && (
             <button
               type="button"
-              className="btn btn-primary"
+              className={mayLink ? "btn btn-outline" : "btn btn-primary"}
               disabled={batch.isPending}
               onClick={() => runBatch("approve")}
             >
               Approve drafts
+            </button>
+          )}
+          {mayLink && (
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={batch.isPending}
+              onClick={() => runBatch("link")}
+            >
+              {ran("link") ? "Link again" : "Link suppliers"}
             </button>
           )}
         </div>
@@ -337,12 +364,7 @@ function DraftSummary({ summary }: { summary: NonNullable<ImportRun["draft_summa
             ["Rows drafted", formatQty(summary.drafted)],
             ["Rows linked to existing records", formatQty(summary.linked)],
             ["Rows left in review", formatQty(summary.in_review)],
-            [
-              "New drafts",
-              Object.entries(summary.created)
-                .map(([k, n]) => `${formatQty(n)} ${k}${n === 1 ? "" : "s"}`)
-                .join(" · ") || "None",
-            ],
+            ["New drafts", recordCounts(summary.created, "None")],
           ]}
         />
       </div>
@@ -360,7 +382,7 @@ function Steps({ steps }: { steps: ImportStep[] }) {
         {steps.map((s) => (
           <li key={s.id} className="rounded-control border border-line bg-white/70 p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="font-semibold text-ink">{humanize(s.step)}</p>
+              <p className="font-semibold text-ink">{STEP_LABEL[s.step]}</p>
               <span
                 className={clsx(
                   "chip px-2.5 py-0.5 text-xs",
@@ -386,9 +408,7 @@ function Steps({ steps }: { steps: ImportStep[] }) {
             {s.batch && (
               <div className="mt-2 text-sm">
                 <p>
-                  {Object.entries(s.batch.reviewed)
-                    .map(([k, n]) => `${formatQty(n)} ${k}${n === 1 ? "" : "s"}`)
-                    .join(" · ") || "Nothing new"}{" "}
+                  {recordCounts(s.batch.reviewed, "Nothing new")}{" "}
                   {s.batch.action === "submit" ? "submitted" : "approved"}
                   {s.batch.already > 0 && `; ${formatQty(s.batch.already)} already past this step`}.
                 </p>
@@ -419,6 +439,7 @@ function Steps({ steps }: { steps: ImportStep[] }) {
                 )}
               </div>
             )}
+            {s.link_summary && <Linked summary={s.link_summary} />}
             {s.draft_summary && (
               <p className="mt-2 text-sm">
                 {formatQty(s.draft_summary.drafted)} rows drafted,{" "}
@@ -430,6 +451,36 @@ function Steps({ steps }: { steps: ImportStep[] }) {
         ))}
       </ol>
     </section>
+  );
+}
+
+function Linked({ summary }: { summary: NonNullable<ImportStep["link_summary"]> }) {
+  const left = summary.not_linked;
+  return (
+    <div className="mt-2 text-sm">
+      <p>
+        {formatQty(summary.linked)} {summary.linked === 1 ? "item" : "items"} linked to a supplier
+        {summary.already > 0 && `; ${formatQty(summary.already)} linked before`}
+        {summary.without_supplier > 0 &&
+          `; ${formatQty(summary.without_supplier)} with no supplier in the file`}
+        .
+      </p>
+      {left.length > 0 && (
+        <details className="mt-2">
+          <summary className="cursor-pointer font-semibold text-warning">
+            {formatQty(left.length)} not linked: settle them and link again
+          </summary>
+          <ul className="mt-2 space-y-1">
+            {left.slice(0, 50).map((l) => (
+              <li key={l.row_number}>
+                Row {l.line}, {l.code} · “{l.supplier}”: {l.message}
+              </li>
+            ))}
+            {left.length > 50 && <li>…and {formatQty(left.length - 50)} more.</li>}
+          </ul>
+        </details>
+      )}
+    </div>
   );
 }
 
@@ -495,7 +546,10 @@ function Rows({ run, reason }: { run: ImportRun; reason?: string }) {
               <tbody className="divide-y divide-line">
                 {rows.data.items.map((r) => (
                   <tr key={r.row_number}>
-                    <td className="px-3 py-2 text-ink-subtle">{r.row_number}</td>
+                    {/* A template's rows are told by their row in the sheet. */}
+                    <td className="px-3 py-2 text-ink-subtle">
+                      {run.kind === "product_template" ? r.line : r.row_number}
+                    </td>
                     {run.header.map((h, i) => (
                       <td key={h} className="px-3 py-2 text-ink">
                         {r.cells[i] ?? ""}

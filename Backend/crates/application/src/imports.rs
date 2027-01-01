@@ -18,7 +18,8 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use medina_domain::catalogue::classification::{DosageForm, ReleaseType, Route};
-use medina_domain::catalogue::identity::{FormulationIdentity, Maker, product_key};
+use medina_domain::catalogue::identity::{FormulationIdentity, Maker, product_key, sku_key};
+use medina_domain::catalogue::item_import::{ItemColumns, ItemPack, parse_item_rows};
 use medina_domain::catalogue::list_import::{
     Candidate, ListColumns, MappedForm, Parsed, ReviewReason, form_wording_key, parse_row,
 };
@@ -26,16 +27,20 @@ use medina_domain::catalogue::manufacturer_import::{ManufacturerColumns, parse_m
 use medina_domain::catalogue::naming::catalogue_text;
 use medina_domain::identity::Permission;
 use medina_domain::shared::ids::{
-    FormMappingId, FormulationId, ImportRunId, ImportStepId, IngredientId, UserId,
+    BrandId, FormMappingId, FormulationId, ImportRunId, ImportStepId, IngredientId, ManufacturerId,
+    ProductId, SkuId, UserId,
 };
 use sha2::{Digest, Sha256};
 
-use crate::catalogue::{CatalogueInput, DeviceAttributesInput, IngredientInput, ProductInput};
+use crate::catalogue::{
+    BrandInput, CatalogueInput, DeviceAttributesInput, IngredientInput, ProductInput, SkuInput,
+    SkuUomInput,
+};
 use crate::context::{IdempotencyKey, Page, Paged};
 use crate::error::{AppError, AppResult, FieldError};
 use crate::identity::Principal;
 use crate::jobs::{HandlerFuture, JobFailure, JobHandler};
-use crate::ports::catalogue::{CatalogueDraft, NewFormulation, NewProduct};
+use crate::ports::catalogue::{CatalogueDraft, NewFormulation, NewProduct, NewSku, NewSkuUom};
 use crate::ports::imports::{
     BatchAction, FormMapping, FormMappingAction, FormMappingStatus, ImportKind, ImportRow,
     ImportRows, ImportRun, ImportRunStatus, ImportStep, ImportStepKind, ImportStore,
@@ -43,6 +48,7 @@ use crate::ports::imports::{
     UnmappedForm,
 };
 use crate::ports::jobs::ClaimedJob;
+use crate::price_import::{MAX_IMPORT_BYTES, format_of, read_cells};
 
 /// Largest file accepted. The client's list is a few hundred kilobytes.
 pub const MAX_FILE_BYTES: usize = 20 * 1024 * 1024;
@@ -220,6 +226,74 @@ pub fn read_csv(kind: ImportKind, file_name: &str, bytes: &[u8]) -> AppResult<Ne
     })
 }
 
+/// Reads a filled-in template (Excel or CSV) into a run to stage: the first sheet, whose
+/// first row names the columns. Blank rows are left out; a row's `line` is its row in the
+/// sheet. A file without the template's columns is refused here, while the person who has
+/// it is still looking.
+pub fn read_template(file_name: &str, bytes: &[u8]) -> AppResult<NewImportRun> {
+    check_file_name(file_name)?;
+    let format = format_of(file_name)?;
+    if bytes.is_empty() {
+        return Err(AppError::field("file", "the file is empty"));
+    }
+    if bytes.len() > MAX_IMPORT_BYTES {
+        return Err(file_error(
+            "FILE_TOO_LARGE",
+            format!(
+                "the file is {} bytes; the most accepted is {MAX_IMPORT_BYTES}",
+                bytes.len()
+            ),
+        ));
+    }
+    let (_, mut cells) = read_cells(format, bytes)?;
+    if cells.is_empty() {
+        return Err(AppError::field("file", "the file is empty"));
+    }
+    let (_, header) = cells.remove(0);
+    if let Some(wide) = std::iter::once(&header)
+        .chain(cells.iter().map(|(_, row)| row))
+        .map(Vec::len)
+        .find(|width| *width > MAX_COLUMNS)
+    {
+        return Err(file_error(
+            "TOO_MANY_COLUMNS",
+            format!("a row has {wide} cells; the most accepted is {MAX_COLUMNS}"),
+        ));
+    }
+    let header = check_header(header)?;
+    ItemColumns::find(&header).map_err(|m| missing_columns(&m))?;
+    if cells.is_empty() {
+        return Err(AppError::field(
+            "file",
+            "the file has no rows after the header",
+        ));
+    }
+    if cells.len() > MAX_ROWS {
+        return Err(file_error(
+            "TOO_MANY_ROWS",
+            format!("the file has more than {MAX_ROWS} rows after the header"),
+        ));
+    }
+    let rows = (1..)
+        .zip(cells)
+        .map(|(row_number, (line, cells))| {
+            Ok(ImportRow {
+                row_number,
+                line: i32::try_from(line).map_err(AppError::internal)?,
+                cells,
+            })
+        })
+        .collect::<AppResult<Vec<_>>>()?;
+    Ok(NewImportRun {
+        kind: ImportKind::ProductTemplate,
+        file_name: file_name.to_owned(),
+        sha256: hex::encode(Sha256::digest(bytes)),
+        size_bytes: i64::try_from(bytes.len()).map_err(AppError::internal)?,
+        header,
+        rows,
+    })
+}
+
 /// The header must name at least one column, and no name twice (ignoring case and the
 /// spaces around it), since later steps find columns by name. Blank names are allowed:
 /// spreadsheets often export empty trailing columns.
@@ -272,6 +346,65 @@ pub async fn stage_manufacturer_list<S: ImportStore>(
 ) -> AppResult<Staged> {
     principal.require(Permission::ImportStage)?;
     let run = read_csv(ImportKind::ManufacturerList, file_name, bytes)?;
+    store
+        .stage(&principal.command(request_id, None), &run)
+        .await
+}
+
+/// The product template's columns, as `ItemColumns` finds them.
+const TEMPLATE_COLUMNS: [&str; 14] = [
+    "Item code",
+    "BRAND NAME",
+    "GENERIC NAME",
+    "STRENGTH",
+    "Form",
+    "Sold by the",
+    "Pieces in each",
+    "One piece is a",
+    "Buying price",
+    "Wholesale price",
+    "Retail price",
+    "VAT",
+    "Manufacturer",
+    "Main supplier",
+];
+
+/// An empty product template (CSV) with one example row, which an import refuses.
+pub fn product_template(principal: &Principal) -> AppResult<Vec<u8>> {
+    principal.require(Permission::ImportStage)?;
+    let mut out = csv::Writer::from_writer(Vec::new());
+    out.write_record(TEMPLATE_COLUMNS)
+        .map_err(AppError::internal)?;
+    out.write_record([
+        "EXAMPLE 1",
+        "Panadol",
+        "Paracetamol",
+        "500 mg",
+        "Tablet",
+        "Box",
+        "100",
+        "Tablet",
+        "250",
+        "300",
+        "330",
+        "Exempt",
+        "Example Maker Ltd",
+        "Example Supplier Ltd",
+    ])
+    .map_err(AppError::internal)?;
+    out.into_inner().map_err(AppError::internal)
+}
+
+/// Stages a filled-in product template (Excel or CSV).
+pub async fn stage_product_template<S: ImportStore>(
+    store: &S,
+    principal: &Principal,
+    request_id: Option<String>,
+    file_name: &str,
+    bytes: &[u8],
+) -> AppResult<Staged> {
+    principal.require(Permission::ImportStage)?;
+    let run = read_template(file_name, bytes)?;
     store
         .stage(&principal.command(request_id, None), &run)
         .await
@@ -499,8 +632,9 @@ fn missing_columns(missing: &[&str]) -> AppError {
     }
 }
 
-/// Reads every row of a run of `kind`. A product list uses the approved mappings (any
-/// others are ignored); a manufacturer list needs none. Results are in the order of `rows`.
+/// Reads every row of a run of `kind`. A product list or template uses the approved
+/// mappings (any others are ignored); a manufacturer list needs none. Results are in the
+/// order of `rows`.
 pub fn parse_rows(
     kind: ImportKind,
     header: &[String],
@@ -514,10 +648,55 @@ pub fn parse_rows(
             let cells: Vec<Vec<String>> = rows.iter().map(|r| r.cells.clone()).collect();
             Ok(summarize(parse_manufacturer_rows(&columns, &cells)))
         }
+        ImportKind::ProductTemplate => {
+            let columns = ItemColumns::find(header).map_err(|m| missing_columns(&m))?;
+            let parsed = parse_item_rows(
+                &columns,
+                rows.iter().map(|r| r.cells.as_slice()),
+                &approved_forms(mappings),
+            );
+            let unmapped = unmapped_forms(&parsed, rows, columns.form);
+            let (results, mut summary) = summarize(parsed);
+            summary.unmapped_forms = unmapped;
+            Ok((results, summary))
+        }
     }
 }
 
-/// Results and counts for rows that need no unmapped-wording tally.
+/// The approved mappings' meanings by wording key.
+fn approved_forms(mappings: &[FormMapping]) -> HashMap<String, MappedForm> {
+    mappings
+        .iter()
+        .filter(|m| m.status == FormMappingStatus::Approved)
+        .map(|m| (m.wording_key.clone(), m.form))
+        .collect()
+}
+
+/// Form wordings (cell `column`) of the rows with no approved mapping, most rows first.
+fn unmapped_forms(parsed: &[Parsed], rows: &[ImportRow], column: usize) -> Vec<UnmappedForm> {
+    // In the order first seen, found by key.
+    let mut unmapped: Vec<UnmappedForm> = Vec::new();
+    let mut at: HashMap<String, usize> = HashMap::new();
+    for (row, parsed) in rows.iter().zip(parsed) {
+        if !matches!(parsed, Parsed::Review(r) if r.contains(&ReviewReason::FormUnmapped)) {
+            continue;
+        }
+        let wording = row.cells.get(column).map_or("", String::as_str).trim();
+        let at = *at.entry(form_wording_key(wording)).or_insert_with(|| {
+            unmapped.push(UnmappedForm {
+                wording: wording.to_owned(),
+                rows: 0,
+            });
+            unmapped.len() - 1
+        });
+        unmapped[at].rows += 1;
+    }
+    // Stable sort: ties keep file order.
+    unmapped.sort_by_key(|form| std::cmp::Reverse(form.rows));
+    unmapped
+}
+
+/// Results and counts, without the tally of unmapped wordings.
 fn summarize(parsed: Vec<Parsed>) -> (Vec<RowResult>, ParseSummary) {
     let mut summary = ParseSummary::default();
     let results = parsed
@@ -554,59 +733,13 @@ fn parse_catalogue_rows(
     mappings: &[FormMapping],
 ) -> AppResult<(Vec<RowResult>, ParseSummary)> {
     let columns = ListColumns::find(header).map_err(|m| missing_columns(&m))?;
-    let forms: HashMap<String, MappedForm> = mappings
+    let forms = approved_forms(mappings);
+    let parsed: Vec<Parsed> = rows
         .iter()
-        .filter(|m| m.status == FormMappingStatus::Approved)
-        .map(|m| (m.wording_key.clone(), m.form))
+        .map(|row| parse_row(&columns, &row.cells, &forms))
         .collect();
-    let mut summary = ParseSummary::default();
-    // Unmapped wordings in the order first seen, found by key.
-    let mut unmapped: Vec<UnmappedForm> = Vec::new();
-    let mut unmapped_at: HashMap<String, usize> = HashMap::new();
-    let mut results = Vec::with_capacity(rows.len());
-    for row in rows {
-        match parse_row(&columns, &row.cells, &forms) {
-            Parsed::Candidate(candidate) => {
-                summary.candidates += 1;
-                results.push(RowResult {
-                    candidate: Some(candidate),
-                    reasons: Vec::new(),
-                });
-            }
-            Parsed::Review(reasons) => {
-                summary.in_review += 1;
-                for reason in &reasons {
-                    *summary
-                        .reasons
-                        .entry(reason.as_str().to_owned())
-                        .or_default() += 1;
-                }
-                if reasons.contains(&ReviewReason::FormUnmapped) {
-                    let wording = row
-                        .cells
-                        .get(columns.dosage_form)
-                        .map_or("", String::as_str)
-                        .trim();
-                    let at = *unmapped_at
-                        .entry(form_wording_key(wording))
-                        .or_insert_with(|| {
-                            unmapped.push(UnmappedForm {
-                                wording: wording.to_owned(),
-                                rows: 0,
-                            });
-                            unmapped.len() - 1
-                        });
-                    unmapped[at].rows += 1;
-                }
-                results.push(RowResult {
-                    candidate: None,
-                    reasons,
-                });
-            }
-        }
-    }
-    // Stable sort: ties keep file order.
-    unmapped.sort_by_key(|form| std::cmp::Reverse(form.rows));
+    let unmapped = unmapped_forms(&parsed, rows, columns.dosage_form);
+    let (results, mut summary) = summarize(parsed);
     summary.unmapped_forms = unmapped;
     Ok((results, summary))
 }
@@ -686,6 +819,17 @@ pub fn product_draft(
     candidate: &Candidate,
     formulation: Option<FormulationId>,
 ) -> AppResult<(NewProduct, String)> {
+    branded_product_draft(candidate, formulation, None, None)
+}
+
+/// As [`product_draft`], for a row that also says who makes the product and its brand. With
+/// a manufacturer, the product is identified by them and not by the source wording.
+pub fn branded_product_draft(
+    candidate: &Candidate,
+    formulation: Option<FormulationId>,
+    manufacturer: Option<ManufacturerId>,
+    brand: Option<BrandId>,
+) -> AppResult<(NewProduct, String)> {
     let (kind, label, device_attributes, name) = match candidate {
         Candidate::Medicine { label, .. } => ("medicine", label, None, None),
         Candidate::Device { label, size } => (
@@ -701,12 +845,15 @@ pub fn product_draft(
         Candidate::Manufacturer { .. } => {
             return Err(AppError::internal("a manufacturer row has no product"));
         }
+        Candidate::Item(_) => {
+            return Err(AppError::internal("draft the product inside the item"));
+        }
     };
     let draft = CatalogueInput::Product(ProductInput {
         kind: kind.to_owned(),
         formulation_id: formulation,
-        manufacturer_id: None,
-        brand_id: None,
+        manufacturer_id: manufacturer,
+        brand_id: brand,
         device_attributes,
         name,
         original_label: Some(label.clone()),
@@ -721,17 +868,68 @@ pub fn product_draft(
     let CatalogueDraft::Product(product) = draft else {
         return Err(AppError::internal("a product input made another kind"));
     };
-    let source = product
-        .original_label
-        .as_ref()
-        .ok_or_else(|| AppError::internal("an unverified product without its source wording"))?;
+    let maker = match (manufacturer, product.original_label.as_ref()) {
+        (Some(manufacturer), _) => Maker::Manufacturer(manufacturer),
+        (None, Some(source)) => Maker::Unverified(source),
+        (None, None) => {
+            return Err(AppError::internal(
+                "an unverified product without its source wording",
+            ));
+        }
+    };
     let key = product_key(
         &product.shape,
-        Maker::Unverified(source),
-        None,
+        maker,
+        brand,
         product.name.as_deref().unwrap_or_default(),
     );
     Ok((product, key))
+}
+
+/// A template row's brand, owned by its manufacturer when the row names one.
+pub fn brand_draft(name: &str, manufacturer: Option<ManufacturerId>) -> AppResult<CatalogueDraft> {
+    CatalogueInput::Brand(BrandInput {
+        name: name.to_owned(),
+        manufacturer_id: manufacturer,
+    })
+    .validate()
+}
+
+/// The stock item a template row's pack describes: counted in its pieces, named by the pack
+/// ("Box of 100 tablets"). Returns the identity key too.
+pub fn sku_draft(product: ProductId, pack: &ItemPack) -> AppResult<(NewSku, String)> {
+    let draft = CatalogueInput::Sku(SkuInput {
+        product_id: product,
+        base_unit: pack.piece.clone(),
+        presentation: pack.presentation(),
+        contents: None,
+    })
+    .validate()?;
+    let CatalogueDraft::Sku(sku) = draft else {
+        return Err(AppError::internal("a SKU input made another kind"));
+    };
+    let key = sku_key(product, &sku.presentation, None);
+    Ok((sku, key))
+}
+
+/// The one unit a template row's item is sold and bought in. Splitting packs is off
+/// (BD-03), so no other unit is drafted.
+pub fn sale_unit_draft(sku: SkuId, pack: &ItemPack) -> AppResult<NewSkuUom> {
+    let draft = CatalogueInput::SkuUom(SkuUomInput {
+        sku_id: sku,
+        unit_code: pack.sale_unit.clone(),
+        numerator: u64::from(pack.pieces),
+        denominator: 1,
+        can_sell: true,
+        can_purchase: true,
+        order_multiple: 1,
+        description: None,
+    })
+    .validate()?;
+    match draft {
+        CatalogueDraft::SkuUom(unit) => Ok(unit),
+        _ => Err(AppError::internal("a unit input made another kind")),
+    }
 }
 
 /// Asks for catalogue drafts from a parsed run's candidates (or links rows to records the
@@ -764,6 +962,16 @@ pub fn decide_batch(run: &ImportRun) -> AppResult<()> {
             "draft records from the run before submitting or approving them".into(),
         )),
     }
+}
+
+/// Only a product template names suppliers, and its stock items exist once drafted.
+pub fn decide_link(run: &ImportRun) -> AppResult<()> {
+    if run.kind != ImportKind::ProductTemplate {
+        return Err(AppError::InvalidState(
+            "only a product template names suppliers to link".into(),
+        ));
+    }
+    decide_batch(run)
 }
 
 /// The code a batch step lists a record under when the catalogue's review refuses it for
@@ -807,6 +1015,28 @@ pub async fn request_batch<S: ImportStore>(
     }
     store
         .request_step(&principal.command(request_id, idempotency), run, step, None)
+        .await
+}
+
+/// Asks to link a product template's stock items to their main suppliers; the worker does
+/// it as the caller. Needs `imports.stage` and `procurement.supplier.manage` (the permission
+/// to add one supplier item).
+pub async fn request_link<S: ImportStore>(
+    store: &S,
+    principal: &Principal,
+    request_id: Option<String>,
+    idempotency: Option<IdempotencyKey>,
+    run: ImportRunId,
+) -> AppResult<ImportStep> {
+    principal.require(Permission::ImportStage)?;
+    principal.require(Permission::SupplierManage)?;
+    store
+        .request_step(
+            &principal.command(request_id, idempotency),
+            run,
+            ImportStepKind::Link,
+            None,
+        )
         .await
 }
 
@@ -920,7 +1150,7 @@ impl<S: ImportStore + 'static> JobHandler for ImportStepHandler<S> {
     }
 }
 
-/// Parses a staged run (product or manufacturer list) with the mappings approved now.
+/// Parses a staged run (of any kind) with the mappings approved now.
 pub async fn parse_catalogue_list<S: ImportStore>(
     store: &S,
     principal: &Principal,
@@ -1621,6 +1851,216 @@ mod tests {
             }
             other => panic!("{other:?}"),
         }
+    }
+
+    // -- product template -------------------------------------------------------------
+
+    const TEMPLATE_HEADER: &str = "Item code,\"BRAND NAME\n(name on the box)\",GENERIC NAME,\
+                                   STRENGTH,Form,Sold by the,Pieces in each,One piece is a,\
+                                   Manufacturer,Main supplier\n";
+
+    fn template(rows: &str) -> AppResult<NewImportRun> {
+        read_template(
+            "products.csv",
+            format!("{TEMPLATE_HEADER}{rows}").as_bytes(),
+        )
+    }
+
+    #[test]
+    fn a_template_is_read_from_excel_with_its_sheet_rows() {
+        let mut book = rust_xlsxwriter::Workbook::new();
+        let sheet = book.add_worksheet();
+        sheet.set_name("Products").expect("name");
+        for (col, name) in (0..).zip(TEMPLATE_COLUMNS) {
+            sheet.write_string(0, col, name).expect("header");
+        }
+        // Row 2 is left blank; the pack size is typed as a number.
+        for (col, value) in (0..).zip(["SYN-1", "Synbrand", "Synthol", "500 mg", "Tablet", "Box"]) {
+            sheet.write_string(2, col, value).expect("cell");
+        }
+        sheet.write_number(2, 6, 100.0).expect("pieces");
+        sheet.write_string(2, 7, "Tablet").expect("piece");
+        book.add_worksheet()
+            .write_string(0, 0, "How to fill")
+            .expect("second sheet");
+        let bytes = book.save_to_buffer().expect("saved");
+
+        let run = read_template("products.xlsx", &bytes).expect("readable");
+        assert_eq!(run.kind, ImportKind::ProductTemplate);
+        assert_eq!(run.header, TEMPLATE_COLUMNS);
+        assert_eq!(
+            run.rows.len(),
+            1,
+            "the first sheet only, blank rows left out"
+        );
+        assert_eq!((run.rows[0].row_number, run.rows[0].line), (1, 3));
+        assert_eq!(run.rows[0].cells[6], "100");
+        assert_eq!(run.sha256, hex::encode(Sha256::digest(&bytes)));
+
+        let tablet = MappedForm::Medicine {
+            dosage_form: DosageForm::Tablet,
+            route: Route::Oral,
+            release_type: ReleaseType::Immediate,
+        };
+        let (results, summary) = parse_rows(
+            run.kind,
+            &run.header,
+            &run.rows,
+            &[approved("Tablet", tablet)],
+        )
+        .expect("parsed");
+        assert_eq!(summary.candidates, 1);
+        assert!(matches!(results[0].candidate, Some(Candidate::Item(_))));
+    }
+
+    #[test]
+    fn a_file_that_is_not_the_template_is_refused_when_it_is_given() {
+        match read_template("list.csv", b"Name,Price\nx,1\n") {
+            Err(AppError::Precondition { code, message }) => {
+                assert_eq!(code, "MISSING_COLUMNS");
+                assert!(message.contains("brand name"), "{message}");
+            }
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(field(read_template("products.pdf", b"x")).0, "file_name");
+        assert_eq!(field(read_template("products.csv", b"")).0, "file");
+        assert_eq!(
+            field(template("")),
+            (
+                "file".into(),
+                "the file has no rows after the header".into()
+            )
+        );
+        let big = vec![b'a'; MAX_IMPORT_BYTES + 1];
+        assert_eq!(code(read_template("products.csv", &big)), "FILE_TOO_LARGE");
+        let mut long = "x\n".repeat(MAX_ROWS);
+        assert_eq!(template(&long).expect("at the limit").rows.len(), MAX_ROWS);
+        long.push_str("x\n");
+        assert_eq!(code(template(&long)), "TOO_MANY_ROWS");
+    }
+
+    #[test]
+    fn the_template_offered_is_one_the_import_reads_and_refuses_as_filled() {
+        let maker = with(&[Permission::ImportStage]);
+        assert!(matches!(
+            product_template(&with(&[Permission::CatalogueRead])),
+            Err(AppError::Forbidden(_))
+        ));
+        let run =
+            read_template("t.csv", &product_template(&maker).expect("template")).expect("readable");
+        let (results, _) = parse_rows(run.kind, &run.header, &run.rows, &[]).expect("parsed");
+        assert_eq!(results[0].reasons, [ReviewReason::ExampleRow]);
+    }
+
+    #[test]
+    fn unmapped_forms_of_a_template_are_counted_once_per_wording() {
+        let run = template(
+            "A1,Syn A,Synthol,1 mg,Tablet,Box,10,Tablet,,\n\
+             A2,Syn B,Synthol,2 mg,TABLET,Box,10,Tablet,,\n\
+             A3,Syn C,Synthol,1%,Gel,Tube,1,Tube,,\n",
+        )
+        .expect("readable");
+        let (_, summary) = parse_rows(run.kind, &run.header, &run.rows, &[]).expect("parsed");
+        assert_eq!((summary.candidates, summary.in_review), (0, 3));
+        assert_eq!(
+            summary.unmapped_forms,
+            [
+                UnmappedForm {
+                    wording: "Tablet".into(),
+                    rows: 2
+                },
+                UnmappedForm {
+                    wording: "Gel".into(),
+                    rows: 1
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn an_item_is_one_stock_item_sold_in_one_unit() {
+        let pack = |sale_unit: &str, pieces, piece: &str| ItemPack {
+            sale_unit: sale_unit.into(),
+            piece: piece.into(),
+            pieces,
+        };
+        let product = ProductId::new();
+        let (sku, key) = sku_draft(product, &pack("box", 100, "tablet")).expect("valid");
+        assert_eq!(sku.base_unit, "tablet");
+        assert_eq!(sku.presentation, "Box of 100 tablets");
+        let (_, other) = sku_draft(product, &pack("box", 10, "tablet")).expect("valid");
+        assert_ne!(key, other, "another pack is another stock item");
+
+        let unit = sale_unit_draft(SkuId::new(), &pack("box", 100, "tablet")).expect("valid");
+        assert_eq!(unit.unit_code.as_str(), "box");
+        assert_eq!(unit.conversion.numerator(), 100);
+        assert!(unit.rules.can_sell && unit.rules.can_purchase);
+        let single = sale_unit_draft(SkuId::new(), &pack("bottle", 1, "bottle")).expect("valid");
+        assert_eq!(single.conversion.numerator(), 1);
+    }
+
+    #[test]
+    fn a_known_maker_and_brand_identify_the_product() {
+        let row = medicine("Synbrand", &[("Synthol", "10")]);
+        let formulation = Some(FormulationId::new());
+        let (maker, brand) = (ManufacturerId::new(), BrandId::new());
+        let (product, key) =
+            branded_product_draft(&row, formulation, Some(maker), Some(brand)).expect("valid");
+        assert_eq!(
+            (product.manufacturer_id, product.brand_id),
+            (Some(maker), Some(brand))
+        );
+        assert!(
+            key.ends_with(&format!("|mfr={maker}|brand={brand}")),
+            "{key}"
+        );
+        assert_ne!(
+            branded_product_draft(&row, formulation, Some(maker), None)
+                .expect("valid")
+                .1,
+            key
+        );
+    }
+
+    #[test]
+    fn only_a_drafted_template_can_be_linked() {
+        let run = |kind, status| ImportRun {
+            kind,
+            ..staged_run(status)
+        };
+        assert_eq!(
+            decide_link(&run(ImportKind::ProductTemplate, ImportRunStatus::Drafted)),
+            Ok(())
+        );
+        for (kind, status) in [
+            (ImportKind::ProductTemplate, ImportRunStatus::Parsed),
+            (ImportKind::CatalogueList, ImportRunStatus::Drafted),
+            (ImportKind::ManufacturerList, ImportRunStatus::Drafted),
+        ] {
+            assert!(matches!(
+                decide_link(&run(kind, status)),
+                Err(AppError::InvalidState(_))
+            ));
+        }
+    }
+
+    #[tokio::test]
+    async fn linking_needs_the_supplier_permission_too() {
+        let store = FakeStore::default();
+        let id = ImportRunId::new();
+        for only in [Permission::ImportStage, Permission::SupplierManage] {
+            assert!(matches!(
+                request_link(&store, &with(&[only]), None, None, id).await,
+                Err(AppError::Forbidden(_))
+            ));
+        }
+        let buyer = with(&[Permission::ImportStage, Permission::SupplierManage]);
+        request_link(&store, &buyer, None, Some(key()), id)
+            .await
+            .expect("asked");
+        let steps = store.steps.lock().expect("lock").clone();
+        assert_eq!((steps[0].1, steps[0].2), (ImportStepKind::Link, None));
+        assert_eq!(steps.len(), 1);
     }
 
     // -- use cases ------------------------------------------------------------------

@@ -31,16 +31,16 @@ use crate::context::{IdempotencyKey, Page, Paged};
 use crate::customers::{AddressInput, ContactInput, CustomerInput, customer_fields, probe_of};
 use crate::error::{AppError, AppResult};
 use crate::identity::Principal;
+use crate::list_file::{
+    EXAMPLE_ROW, ListShape, Values, branch_named, is_example, phones, read_list,
+};
 use crate::ports::customer_import::{
-    ApplyAction, CustomerImportRow, CustomerImportRun, CustomerImportStore, ImportColumn,
-    ImportRowStatus, ImportRunSummary, NewImportRun, RowError,
+    ApplyAction, CustomerImportRow, CustomerImportRun, CustomerImportStore, ImportRowStatus,
+    ImportRunSummary, NewImportRun, RowError,
 };
 use crate::ports::customers::{CustomerFields, CustomerStore, DeliveryRoute};
 use crate::ports::store::{Branch, OrganizationStore};
-use crate::price_import::{MAX_IMPORT_BYTES, format_of, read_cells, squash};
-
-/// Most data rows a file may have.
-pub const MAX_IMPORT_ROWS: usize = 5000;
+use crate::price_import::squash;
 
 /// The fields an import reads, in template order. Only `name` must have a column.
 pub const IMPORT_FIELDS: [&str; 18] = [
@@ -109,12 +109,12 @@ fn aliases(field: &str) -> &'static [&'static str] {
     }
 }
 
-/// A template file: the columns an import reads and one example row (synthetic).
+/// A template file: the columns an import reads and one example row, which an import refuses.
 pub fn template() -> AppResult<Vec<u8>> {
     let mut w = csv::Writer::from_writer(Vec::new());
     w.write_record(IMPORT_FIELDS).map_err(AppError::internal)?;
     w.write_record([
-        "C0001",
+        "EXAMPLE",
         "Example Pharmacy",
         "Pharmacy",
         "BR-A",
@@ -266,7 +266,7 @@ struct ReadRow {
     notes: Vec<String>,
 }
 
-fn read_row(values: &BTreeMap<String, String>, lookups: &Lookups<'_>) -> ReadRow {
+fn read_row(values: &Values, lookups: &Lookups<'_>) -> ReadRow {
     let get = |f: &str| values.get(f).map(|v| v.trim()).unwrap_or_default();
     let mut errors: Vec<RowError> = Vec::new();
     let mut notes: Vec<String> = Vec::new();
@@ -276,6 +276,15 @@ fn read_row(values: &BTreeMap<String, String>, lookups: &Lookups<'_>) -> ReadRow
             message: message.into(),
         });
     };
+
+    if is_example(get("legacy_code")) {
+        err("legacy_code", EXAMPLE_ROW);
+        return ReadRow {
+            fields: None,
+            errors,
+            notes,
+        };
+    }
 
     let customer_type = match get("customer_type") {
         "" => {
@@ -301,10 +310,11 @@ fn read_row(values: &BTreeMap<String, String>, lookups: &Lookups<'_>) -> ReadRow
                 .branches
                 .iter()
                 .find(|b| b.code.eq_ignore_ascii_case(raw) || b.name.eq_ignore_ascii_case(raw));
-            if found.is_none() {
-                err("home_branch_code", "no branch has this code");
-            }
-            found
+            found.or_else(|| {
+                branch_named(lookups.branches, raw)
+                    .map_err(|m| err("home_branch_code", &m))
+                    .ok()
+            })
         }
     };
 
@@ -379,11 +389,7 @@ fn read_row(values: &BTreeMap<String, String>, lookups: &Lookups<'_>) -> ReadRow
         name => name.to_string(),
     };
     let email = Some(get("email")).filter(|e| !e.is_empty());
-    let phones: Vec<&str> = get("phone")
-        .split([';', '/', '|'])
-        .map(str::trim)
-        .filter(|p| !p.is_empty())
-        .collect();
+    let phones = phones(get("phone"));
     let mut contacts: Vec<ContactInput> = phones
         .iter()
         .enumerate()
@@ -511,7 +517,7 @@ fn row_keys(fields: &CustomerFields) -> Vec<String> {
 async fn check_rows<S>(
     store: &S,
     principal: &Principal,
-    values: Vec<(u32, BTreeMap<String, String>)>,
+    values: Vec<(u32, Values)>,
 ) -> AppResult<Vec<(CustomerImportRow, Option<CustomerFields>)>>
 where
     S: CustomerStore + CustomerImportStore + OrganizationStore,
@@ -588,100 +594,12 @@ where
     Ok(out)
 }
 
-/// Reads the file into rows of values by field, and the columns as matched.
-type ReadFile = (
-    Option<String>,
-    Vec<ImportColumn>,
-    Vec<(u32, BTreeMap<String, String>)>,
-);
-
-fn read_file(file_name: &str, bytes: &[u8]) -> AppResult<ReadFile> {
-    let format = format_of(file_name)?;
-    if bytes.len() > MAX_IMPORT_BYTES {
-        return Err(AppError::field("file", "is over 10 MiB"));
-    }
-    let (sheet, mut cells) = read_cells(format, bytes)?;
-    if cells.is_empty() {
-        return Err(AppError::field("file", "is empty"));
-    }
-    let (_, header) = cells.remove(0);
-    if cells.len() > MAX_IMPORT_ROWS {
-        return Err(AppError::field(
-            "file",
-            format!(
-                "has {} rows; an import reads up to {MAX_IMPORT_ROWS}",
-                cells.len()
-            ),
-        ));
-    }
-    let mut at: BTreeMap<&'static str, usize> = BTreeMap::new();
-    for field in IMPORT_FIELDS {
-        let found = header
-            .iter()
-            .enumerate()
-            .filter(|(i, _)| !at.values().any(|j| j == i))
-            .find(|(_, h)| squash(h) == squash(field))
-            .or_else(|| {
-                header
-                    .iter()
-                    .enumerate()
-                    .filter(|(i, _)| !at.values().any(|j| j == i))
-                    .find(|(_, h)| aliases(field).contains(&squash(h).as_str()))
-            })
-            .map(|(i, _)| i);
-        if let Some(i) = found {
-            at.insert(field, i);
-        }
-    }
-    if !at.contains_key("name") {
-        let names: Vec<String> = header
-            .iter()
-            .filter(|h| !h.trim().is_empty())
-            .take(30)
-            .map(|h| format!("\"{}\"", h.trim()))
-            .collect();
-        return Err(AppError::field(
-            "columns.name",
-            if names.is_empty() {
-                "no column of the file is the customer's name: the first row has no column names"
-                    .to_string()
-            } else {
-                format!(
-                    "no column of the file is the customer's name; name one \"name\" ({} found)",
-                    names.join(", ")
-                )
-            },
-        ));
-    }
-    let columns = header
-        .iter()
-        .enumerate()
-        .map(|(i, h)| ImportColumn {
-            file_column: h.clone(),
-            field: at
-                .iter()
-                .find(|(_, j)| **j == i)
-                .map(|(f, _)| (*f).to_string()),
-            sample: cells
-                .first()
-                .and_then(|(_, r)| r.get(i))
-                .cloned()
-                .unwrap_or_default(),
-        })
-        .collect();
-    let rows = cells
-        .into_iter()
-        .map(|(n, r)| {
-            let values = at
-                .iter()
-                .map(|(f, &i)| ((*f).to_string(), r.get(i).cloned().unwrap_or_default()))
-                .filter(|(_, v)| !v.trim().is_empty())
-                .collect();
-            (u32::try_from(n).unwrap_or(u32::MAX), values)
-        })
-        .collect();
-    Ok((sheet, columns, rows))
-}
+/// What a customer list looks like.
+const LIST: ListShape = ListShape {
+    fields: &IMPORT_FIELDS,
+    aliases,
+    subject: "customer",
+};
 
 /// Reads a customer list file and checks every row; the check is kept as a run to apply.
 /// Requires `imports.stage` and `customers.manage` at one branch at least.
@@ -696,8 +614,8 @@ where
     S: CustomerStore + CustomerImportStore + OrganizationStore,
 {
     require_stage(principal)?;
-    let (sheet, columns, values) = read_file(file_name, bytes)?;
-    let rows = check_rows(store, principal, values)
+    let file = read_list(&LIST, file_name, bytes)?;
+    let rows = check_rows(store, principal, file.rows)
         .await?
         .into_iter()
         .map(|(r, _)| r)
@@ -708,8 +626,8 @@ where
             &NewImportRun {
                 file_name: file_name.trim().to_string(),
                 file_sha256: hex::encode(Sha256::digest(bytes)),
-                sheet,
-                columns,
+                sheet: file.sheet,
+                columns: file.columns,
                 rows,
             },
         )
@@ -828,6 +746,7 @@ pub fn template_for(principal: &Principal) -> AppResult<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::list_file::ListFile;
     use medina_domain::organization::BranchKind;
     use medina_domain::shared::ids::{BranchId, DeliveryRouteId};
     use time::OffsetDateTime;
@@ -942,7 +861,8 @@ mod tests {
     fn columns_are_matched_by_name_or_alias() {
         let csv = "Customer Code,Customer Name,Type,Branch,Terms,Mobile\n\
                    C1,Example Pharmacy,Pharmacy,BR-A,30 days,0700000001\n";
-        let (_, columns, rows) = read_file("list.csv", csv.as_bytes()).expect("read");
+        let ListFile { columns, rows, .. } =
+            read_list(&LIST, "list.csv", csv.as_bytes()).expect("read");
         let fields: Vec<Option<&str>> = columns.iter().map(|c| c.field.as_deref()).collect();
         assert_eq!(
             fields,
@@ -957,8 +877,47 @@ mod tests {
         );
         assert_eq!(rows[0].0, 2);
         assert_eq!(rows[0].1["name"], "Example Pharmacy");
-        let missing = read_file("list.csv", b"code,phone\nC1,0700000001\n");
+        let missing = read_list(&LIST, "list.csv", b"code,phone\nC1,0700000001\n");
         assert!(matches!(missing, Err(AppError::Validation(_))));
+    }
+
+    /// The columns of the Excel template Medina fills in, as they are headed there.
+    #[test]
+    fn every_column_of_the_excel_template_is_read() {
+        let header = "Customer code,Customer name,Type,Branch,Price level,Payment terms,\
+                      Credit limit,KRA PIN,PPB licence,Contact person,Phone,Email,Address,Town,Notes";
+        let csv = format!(
+            "{header}\n\
+             EXAMPLE,Example Pharmacy (delete this row),Pharmacy,Mombasa,Wholesale,30 days,50000,\
+             P051234567X,,Jane Example,0700 000 001; 0700 000 002,orders@example.com,\
+             \"Links Road, Nyali\",Mombasa,\n\
+             C1,Synthetic Clinic,Clinic,Mombasa,Retail,Cash,,,,,0700 000 003,,,Mombasa,\n"
+        );
+        let file = read_list(&LIST, "list.csv", csv.as_bytes()).expect("read");
+        assert!(
+            file.columns.iter().all(|c| c.field.is_some()),
+            "{:?}",
+            file.columns
+        );
+        let mut mombasa = branch("MOMBASA");
+        // As the practice data names it; the template only says "Mombasa".
+        mombasa.name = "Mombasa (dev)".into();
+        let branches = [mombasa.clone()];
+        let lookups = Lookups {
+            branches: &branches,
+            routes: &[],
+        };
+        // The example row is refused, and nothing else is said about it.
+        let example = read_row(&file.rows[0].1, &lookups);
+        assert!(example.fields.is_none());
+        assert_eq!(example.errors.len(), 1);
+        assert_eq!(example.errors[0].message, EXAMPLE_ROW);
+        let real = read_row(&file.rows[1].1, &lookups);
+        assert!(real.errors.is_empty(), "{:?}", real.errors);
+        assert_eq!(
+            real.fields.expect("fields").home_branch_id,
+            Some(mombasa.id)
+        );
     }
 
     #[test]
@@ -978,7 +937,7 @@ mod tests {
         sheet.write_string(1, 2, "0700000001").expect("phone");
         sheet.write_number(1, 3, 50000.5).expect("limit");
         let bytes = book.save_to_buffer().expect("xlsx");
-        let (sheet, _, rows) = read_file("list.xlsx", &bytes).expect("read");
+        let ListFile { sheet, rows, .. } = read_list(&LIST, "list.xlsx", &bytes).expect("read");
         assert!(sheet.is_some());
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].1["name"], "Example Clinic");

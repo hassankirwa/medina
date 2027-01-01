@@ -800,6 +800,58 @@ The order form asks for less, and a salesperson can add a customer without leavi
 > **Where in the code:** `delivery_at` and `remember_delivery` in `crates/application/src/sales_orders.rs`; `add_address` in `crates/application/src/customers.rs`. On the web: `DeliveryLocation.tsx`, `NewCustomerBox.tsx` and `newCustomer.ts` in `Frontend/src/features/sales/`, with `OrderFormPage.tsx` and `orders.ts`.
 > **How it was tested:** `a_cash_order_confirms_at_once_and_a_new_place_is_saved` confirms a cash customer's order through the web API; `a_typed_place_is_a_known_address_or_a_new_one` covers matching a typed place; On the web, unit tests cover the form, and the browser test `sales-entry` adds a new customer and confirms the order.
 
+# Part 16: Importing suppliers from a file
+
+## The big picture
+
+Medina fills in one Excel file per list: products, suppliers, customers and employees. Customers could already be loaded from a file; suppliers had to be typed in one at a time. Braison added a supplier import that works the same way as the customer one: a file is checked first and nothing is created, each row is shown as ready, possible duplicate, already in Medina or wrong, and then a person with approval rights loads it.
+
+- **All or nothing:** loading a file is one database transaction. If one row fails for a reason nobody expected, no supplier is created and the file can be loaded again.
+  > **Code:** `apply_supplier_import` in `crates/infrastructure/src/postgres/supplier_import.rs`. **Tests:** `a_failed_import_creates_nothing` makes the second row fail in the database and checks that the first is gone too.
+- **Codes for rows without one:** Medina gives the next free `SUP-0001`. Rows with their own code are created first, so a given code can never be one that the file uses further down.
+  > **Code:** `next_code` in the same file. **Tests:** `given_codes_never_take_one_the_file_or_medina_uses`.
+- **Two people at once:** imports are applied one at a time, and a row named like a supplier added since the check is left out. Two files holding the same supplier therefore create it once.
+  > **Code:** the advisory lock and `added_since` in the same file. **Tests:** `files_applied_together_do_not_double_a_supplier`.
+- **The template's example row is refused:** before this, forgetting to delete it would have created a real customer called "Example Pharmacy". It is known by its code, `EXAMPLE`, in both imports.
+  > **Code:** `is_example` in `crates/application/src/list_file.rs`, which also holds the file reading both imports share. **Tests:** `only_the_code_makes_an_example_row`, and `who_may_check_and_apply` loads the untouched customer template.
+- **One screen, two lists:** the upload box, the rows and the past imports are shared by the customer and supplier screens; each gives its own words and links. The buyer checks a file and a head of branch loads it. A head cannot see Procurement, so the page opens for them from the link of the checked file.
+  > **Code:** `Frontend/src/components/ListImport.tsx` and `Frontend/src/features/procurement/SupplierImportPage.tsx`. **Tests:** `supplierImport.test.tsx` and the browser test `suppliers-import.spec.ts`.
+
+# Part 17: Importing employees from a file
+
+## The big picture
+
+People were added to Medina one invitation at a time. Braison added an import that reads the employee template and invites everyone in it, each with a role and a branch. It works like the supplier import: check first, nothing happens, then load. The difference is what a mistake costs: a wrong cell here gives someone access they should not have.
+
+- **Wide access needs a tick:** a Director, Finance officer or System administrator, and anyone with "All branches", is left out unless the administrator ticks that row. So is a name that is already in Medina or twice in the file.
+  > **Code:** the rules are in `crates/application/src/employee_import.rs`. **Tests:** `people_are_invited_from_a_file_and_sign_in` ticks the director, leaves the finance officer, and checks that only the director is invited.
+- **Nobody's access is changed:** an email that is already in Medina is left out, even if the file gives another role. People marked "Does not use the system" are left out and counted.
+  > **Code:** the same file, and `insert_invitation` in `crates/infrastructure/src/postgres/identity.rs`, which the single invitation uses too. **Tests:** the same test lists a current member with a bigger role and checks they are left out.
+- **All or nothing:** the whole file is one database transaction, and only people who may invite users can check or load a file.
+  > **Code:** `crates/infrastructure/src/postgres/employee_import.rs`. Saving, listing and finishing an import is shared with suppliers in `list_import.rs`. **Tests:** the other tests in `tests/e2e/tests/employee_import.rs` cover a failure part way, two files at once, every role in the template, and the wrong role or organization.
+- **An invitation is not a login:** each person still needs a Keycloak account with the same email. The page says so.
+  > **Code:** `Frontend/src/features/users/EmployeeImportPage.tsx`, opened from User Administration, with a filter for people joining the January training. **Tests:** `employeeImport.test.tsx` and the browser test `employees-import.spec.ts`.
+
+# Part 18: Importing products from a file
+
+## The big picture
+
+This is the last of the four files. Medina's product list could be loaded before, but only as a list of medicines: no item codes, no packs and no supplier. Braison made the import read the product template, where each row is one item as it is sold, for example a box of 100 tablets of one brand. A row becomes a brand, a product, a stock item and its pack, and is then linked to the supplier it is bought from.
+
+- **Four steps, two people:** the buyer uploads the file, makes drafts and submits them. A second person approves them. The buyer then links the suppliers. Nothing can be bought or sold before the approval.
+  > **Code:** `crates/application/src/imports.rs`, and `ImportRunPage.tsx` in `Frontend/src/features/products/`. **Tests:** `tests/e2e/tests/product_template_import.rs` takes a file through every step.
+- **Nothing is guessed:** a strength, form or pack that cannot be read leaves the row in review with the reason. So does the same item listed under two codes. The other rows still go on.
+  > **Code:** `crates/domain/src/catalogue/item_import.rs` reads a row. **Tests:** the unit tests in the same file.
+- **Medina's own item codes are kept:** each stock item remembers its code from the old system. A second file with the same code finds the same item and does not make another.
+  > **Code:** `by_code` in `crates/infrastructure/src/postgres/imports.rs`. **Tests:** the same end-to-end tests.
+- **Suppliers come last, and can be repeated:** an item is linked to the supplier with exactly the name in the file. A name that is not in Medina is listed with its row; once the supplier is added, "Link again" does the rest.
+  > **Code:** `link_item` in the same file. **Tests:** the end-to-end tests, and `takes a filled-in product template to linked suppliers` in `import.test.tsx`.
+- **What each form means is set once:** "Eye drops" has to be told to mean drops given in the eye. One button proposes the template's whole list and another approves it, by a different person.
+  > **Code:** `templateForms.ts` and `MappingsPage.tsx` in `Frontend/src/features/products/`. **Tests:** `proposes the template's forms together and approves them together`.
+- **A long list loads too:** a trial with 5,000 made-up items failed, because every new record held its own lock in the database until the end and the database ran out. Now the import checks for duplicates once, at the end, under a single lock.
+  > **Code:** `flag_drafted` in `crates/infrastructure/src/postgres/catalogue.rs`. **Tests:** `drafting_takes_one_lock_and_waits_for_other_writers`.
+- **Prices wait:** selling prices, buying prices and VAT stay with the file. A price needs a cost to be checked against, and costs come with the opening stock.
+
 # Key concepts
 
 ### From 2a

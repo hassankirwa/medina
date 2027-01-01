@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 
 use medina_application::ports::imports::{
     BatchAction, BatchReview, DraftSummary, FormMapping, FormMappingStatus, ImportKind, ImportRows,
-    ImportRun, ImportRunStatus, ImportStep, ImportStepKind, ImportStepStatus, LeftOut,
-    ParseSummary, StagedRow, StepError, UnmappedForm,
+    ImportRun, ImportRunStatus, ImportStep, ImportStepKind, ImportStepStatus, LeftOut, LinkSummary,
+    NotLinked, ParseSummary, StagedRow, StepError, UnmappedForm,
 };
 use medina_domain::catalogue::list_import::MappedForm;
 use serde::{Deserialize, Serialize};
@@ -22,6 +22,8 @@ pub enum ImportKindDto {
     CatalogueList,
     /// The legacy manufacturer list: code and name per row.
     ManufacturerList,
+    /// The product template a client fills in: product, pack and main supplier per row.
+    ProductTemplate,
 }
 
 impl From<ImportKindDto> for ImportKind {
@@ -29,6 +31,7 @@ impl From<ImportKindDto> for ImportKind {
         match kind {
             ImportKindDto::CatalogueList => ImportKind::CatalogueList,
             ImportKindDto::ManufacturerList => ImportKind::ManufacturerList,
+            ImportKindDto::ProductTemplate => ImportKind::ProductTemplate,
         }
     }
 }
@@ -38,6 +41,7 @@ impl From<ImportKind> for ImportKindDto {
         match kind {
             ImportKind::CatalogueList => ImportKindDto::CatalogueList,
             ImportKind::ManufacturerList => ImportKindDto::ManufacturerList,
+            ImportKind::ProductTemplate => ImportKindDto::ProductTemplate,
         }
     }
 }
@@ -97,13 +101,13 @@ impl From<ParseSummary> for ParseSummaryDto {
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct DraftSummaryDto {
-    /// Rows whose own record (manufacturer or product) is a new draft.
+    /// Rows whose own record (manufacturer, product or stock item) is a new draft.
     pub drafted: i64,
     /// Rows whose record was already in the catalogue, linked instead.
     pub linked: i64,
     /// Rows left in review.
     pub in_review: i64,
-    /// New drafts by kind, ingredients and formulations included.
+    /// New drafts by kind, everything a row needed included.
     pub created: BTreeMap<String, i64>,
 }
 
@@ -177,8 +181,8 @@ pub struct ImportRowDto {
     pub cells: Vec<String>,
     /// false until the run is parsed.
     pub parsed: bool,
-    /// What the row was read as (`kind`: `medicine`, `device`, `other` or
-    /// `manufacturer`), when it was read completely.
+    /// What the row was read as (`kind`: `medicine`, `device`, `other`, `manufacturer` or
+    /// `item`), when it was read completely.
     #[schema(value_type = Option<Object>)]
     pub candidate: Option<serde_json::Value>,
     /// Why a person must look at the row, when it was not.
@@ -404,6 +408,8 @@ pub enum ImportStepKindDto {
     Draft,
     Submit,
     Approve,
+    /// Link a product template's stock items to their main suppliers.
+    Link,
 }
 
 impl From<ImportStepKind> for ImportStepKindDto {
@@ -412,6 +418,7 @@ impl From<ImportStepKind> for ImportStepKindDto {
             ImportStepKind::Draft => Self::Draft,
             ImportStepKind::Submit => Self::Submit,
             ImportStepKind::Approve => Self::Approve,
+            ImportStepKind::Link => Self::Link,
         }
     }
 }
@@ -452,7 +459,65 @@ impl From<StepError> for StepErrorDto {
     }
 }
 
-/// A draft, submit or approve step: poll `GET /api/v1/imports/{run_id}/steps/{id}` until
+/// A row whose stock item was not linked to its supplier.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct NotLinkedDto {
+    pub row_number: i32,
+    /// File line of the row.
+    pub line: i32,
+    /// The item's code in the file.
+    pub code: String,
+    /// The supplier as the row names it.
+    pub supplier: String,
+    /// `SUPPLIER_NOT_FOUND`, `SUPPLIER_AMBIGUOUS`, `SUPPLIER_INACTIVE`, `UNVERIFIED_SKU` or
+    /// `INVALID_UOM`.
+    pub reason: String,
+    pub message: String,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct LinkSummaryDto {
+    pub linked: i64,
+    /// The supplier already had the item.
+    pub already: i64,
+    /// Rows that name no supplier.
+    pub without_supplier: i64,
+    /// Rows left as they were, in file order.
+    pub not_linked: Vec<NotLinkedDto>,
+}
+
+impl From<LinkSummary> for LinkSummaryDto {
+    fn from(s: LinkSummary) -> Self {
+        Self {
+            linked: s.linked,
+            already: s.already,
+            without_supplier: s.without_supplier,
+            not_linked: s
+                .not_linked
+                .into_iter()
+                .map(
+                    |NotLinked {
+                         row_number,
+                         line,
+                         code,
+                         supplier,
+                         reason,
+                         message,
+                     }| NotLinkedDto {
+                        row_number,
+                        line,
+                        code,
+                        supplier,
+                        reason,
+                        message,
+                    },
+                )
+                .collect(),
+        }
+    }
+}
+
+/// A draft, submit, approve or link step: poll `GET /api/v1/imports/{run_id}/steps/{id}` until
 /// it is no longer `queued`.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct ImportStepDto {
@@ -470,6 +535,8 @@ pub struct ImportStepDto {
     pub draft_summary: Option<DraftSummaryDto>,
     /// A done submit or approve step's review.
     pub batch: Option<BatchReviewDto>,
+    /// A done link step's counts.
+    pub link_summary: Option<LinkSummaryDto>,
     /// A failed step's error.
     pub error: Option<StepErrorDto>,
 }
@@ -477,17 +544,20 @@ pub struct ImportStepDto {
 impl ImportStepDto {
     /// Fails only if a stored result does not read back as its step's result.
     pub fn from_step(s: ImportStep) -> Result<Self, serde_json::Error> {
-        let (draft_summary, batch) = match (s.step, s.result) {
-            (_, None) => (None, None),
-            (ImportStepKind::Draft, Some(result)) => (
-                Some(serde_json::from_value::<DraftSummary>(result)?.into()),
-                None,
-            ),
-            (_, Some(result)) => (
-                None,
-                Some(serde_json::from_value::<BatchReview>(result)?.into()),
-            ),
-        };
+        let (mut draft_summary, mut batch, mut link_summary) = (None, None, None);
+        if let Some(result) = s.result {
+            match s.step {
+                ImportStepKind::Draft => {
+                    draft_summary = Some(serde_json::from_value::<DraftSummary>(result)?.into());
+                }
+                ImportStepKind::Submit | ImportStepKind::Approve => {
+                    batch = Some(serde_json::from_value::<BatchReview>(result)?.into());
+                }
+                ImportStepKind::Link => {
+                    link_summary = Some(serde_json::from_value::<LinkSummary>(result)?.into());
+                }
+            }
+        }
         Ok(Self {
             id: s.id.as_uuid(),
             run_id: s.run_id.as_uuid(),
@@ -498,6 +568,7 @@ impl ImportStepDto {
             finished_at: s.finished_at,
             draft_summary,
             batch,
+            link_summary,
             error: s.error.map(Into::into),
         })
     }

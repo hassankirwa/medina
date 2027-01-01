@@ -43,6 +43,7 @@ import * as Procurement from "./features/procurement/lazy";
 import * as ProductsLazy from "./features/products/lazy";
 import { ORDER_STATUSES } from "./features/procurement/labels";
 import type { OrderStatus } from "./features/procurement/api";
+import type { SupplierImportSearch } from "./features/procurement/SupplierImportPage";
 import type { SupplierView } from "./features/procurement/SuppliersPage";
 import { isBatchView } from "./features/products/batches";
 import type { BatchesSearch } from "./features/products/BatchesPage";
@@ -58,6 +59,8 @@ import * as CustomersLazy from "./features/customers/lazy";
 import { CustomersHostContext } from "./features/customers/host";
 import * as FinanceLazy from "./features/finance/lazy";
 import * as SettingsLazy from "./features/settings/lazy";
+import type { EmployeeImportSearch } from "./features/users/EmployeeImportPage";
+import * as UsersLazy from "./features/users/lazy";
 import type { JournalsSearch } from "./features/finance/JournalsPage";
 import { isEntryStatus } from "./features/finance/finance";
 import type { BillsSearch } from "./features/finance/payables/BillsPage";
@@ -612,6 +615,19 @@ const suppliers = createRoute({
     return (
       <Loading>
         <Procurement.SuppliersPage q={q} view={view} />
+      </Loading>
+    );
+  },
+});
+
+const supplierImport = createRoute({
+  getParentRoute: () => app,
+  path: "/procurement/suppliers/import",
+  validateSearch: (s: Record<string, unknown>): SupplierImportSearch => ({ run: str(s.run) }),
+  component: function SupplierImportRoute() {
+    return (
+      <Loading>
+        <Procurement.SupplierImportPage {...supplierImport.useSearch()} />
       </Loading>
     );
   },
@@ -1604,6 +1620,19 @@ const settingsHome = createRoute({
   },
 });
 
+const employeeImport = createRoute({
+  getParentRoute: () => app,
+  path: "/users/import",
+  validateSearch: (s: Record<string, unknown>): EmployeeImportSearch => ({ run: str(s.run) }),
+  component: function EmployeeImportRoute() {
+    return (
+      <Loading>
+        <UsersLazy.EmployeeImportPage {...employeeImport.useSearch()} />
+      </Loading>
+    );
+  },
+});
+
 const settingsDocuments = createRoute({
   getParentRoute: () => app,
   path: "/settings/documents",
@@ -2269,6 +2298,7 @@ const routeTree = root.addChildren([
     receipt,
     editReceipt,
     suppliers,
+    supplierImport,
     supplier,
     quarantine,
     priceLists,
@@ -2315,6 +2345,7 @@ const routeTree = root.addChildren([
     financeDocuments,
     settingsHome,
     settingsDocuments,
+    employeeImport,
     financeCreditControl,
     creditProfile,
     collections,

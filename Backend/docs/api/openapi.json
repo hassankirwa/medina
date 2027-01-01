@@ -5990,6 +5990,327 @@
         ]
       }
     },
+    "/api/v1/employee-imports": {
+      "get": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Employee imports, newest first. Requires `identity.user.manage`.",
+        "operationId": "list_employee_imports",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1-200, default 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmployeeImportPage"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Reads an employee list file (the body: .xlsx, .xls or UTF-8 .csv, up to 10 MiB and 5,000\nrows), checks every row and keeps the check as a run: ok; `duplicate`, to be confirmed\n(wide access, or a name already used); `existing`, left out (has access, or does not use\nthe system); or error. Nobody is invited until the run is applied. Requires\n`identity.user.manage`.",
+        "operationId": "check_employee_import",
+        "parameters": [
+          {
+            "name": "file_name",
+            "in": "query",
+            "description": "The file's name: `.xlsx`, `.xls` or `.csv` decides how it is read.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "employees.xlsx"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmployeeImportDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Over 10 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `file_name`, `file` (unreadable, empty, too many rows) or `columns.name` when no column is the name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/employee-imports/template": {
+      "get": {
+        "tags": [
+          "users"
+        ],
+        "summary": "A CSV with the columns an import reads and one example row, which an import refuses.\nRequires `identity.user.manage`.",
+        "operationId": "employee_import_template",
+        "responses": {
+          "200": {
+            "description": "The template (.csv)",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/employee-imports/{import_id}": {
+      "get": {
+        "tags": [
+          "users"
+        ],
+        "summary": "One employee import with every row and, once applied, what became of each.",
+        "operationId": "get_employee_import",
+        "parameters": [
+          {
+            "name": "import_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmployeeImportDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/employee-imports/{import_id}/apply": {
+      "post": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Applies a checked import in one transaction: every row is checked again, then the ok rows\nand those named in `confirm_rows` are invited, each with the role and branch of the row.\nThey gain access at their first Keycloak sign-in with that verified email. Someone who has\naccess is never changed. Applying an applied import returns it unchanged. Requires\n`identity.user.manage` and an `Idempotency-Key`.",
+        "operationId": "apply_employee_import",
+        "parameters": [
+          {
+            "name": "import_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyEmployeeImportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmployeeImportDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "FILE_ALREADY_IMPORTED (another import of the same file was applied), ALREADY_MEMBER (someone was invited meanwhile: try again) or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `confirm_rows` naming a row that is not waiting to be confirmed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/finance/accounts": {
       "get": {
         "tags": [
@@ -13152,7 +13473,7 @@
         "tags": [
           "imports"
         ],
-        "summary": "Stage a CSV file: every row kept as read, nothing parsed yet. Requires `imports.stage`.\nThe body is the file itself (UTF-8 CSV with a header row, up to 20 MiB and 50,000\nrows); Excel files must be saved as \"CSV UTF-8\" first. The same file again returns the\nrun it made the first time (200) and writes nothing.",
+        "summary": "Stage a file: every row kept as read, nothing parsed yet. Requires `imports.stage`. The\nbody is the file itself, with a header row and up to 50,000 rows. The product template\nmay be Excel or CSV, as `file_name` says (up to 10 MiB); the other lists are UTF-8 CSV\n(up to 20 MiB). The same file again returns the run it made the first time (200) and\nwrites nothing.",
         "operationId": "stage",
         "parameters": [
           {
@@ -13176,9 +13497,14 @@
         ],
         "requestBody": {
           "content": {
-            "text/csv": {
+            "application/octet-stream": {
               "schema": {
-                "type": "string"
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                }
               }
             }
           },
@@ -13206,6 +13532,16 @@
             }
           },
           "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "MISSING_COLUMNS: the product template lacks a needed column",
             "content": {
               "application/json": {
                 "schema": {
@@ -13456,6 +13792,46 @@
           },
           "409": {
             "description": "VERSION_CONFLICT or INVALID_STATE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/imports/product-template": {
+      "get": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "The product template as CSV: its columns and an example row, which an import refuses.\nRequires `imports.stage`.",
+        "operationId": "product_import_template",
+        "responses": {
+          "200": {
+            "description": "The template (.csv)",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "403": {
             "content": {
               "application/json": {
                 "schema": {
@@ -13783,7 +14159,7 @@
         "tags": [
           "imports"
         ],
-        "summary": "A run's draft, submit and approve steps, newest first: a client that lost track of a\nstep finds it here. Requires `imports.stage`.",
+        "summary": "A run's draft, submit, approve and link steps, newest first: a client that lost track of a\nstep finds it here. Requires `imports.stage`.",
         "operationId": "list_steps",
         "parameters": [
           {
@@ -13922,6 +14298,7 @@
           "imports"
         ],
         "summary": "Ask to submit or approve every record a drafted run created, parents first, each\nthrough the catalogue's own review. Requires an `Idempotency-Key`; the same key returns\nthe same step, as it is now. Answers `202` with the queued step; once `done`, its\n`batch` says what was reviewed. A record refused for itself alone (an open duplicate\nflag, a parent not approved, its own maker approving, the wrong status) is left as it\nwas and listed in `left_out`; settle it and ask for the step again. Records already\npast the step are counted in `already`.",
+        "description": "`link` (product template only) adds each approved stock item to the supplier its row\nnames, preferred unless another supplier is; its result is in `link_summary`, with the\nrows it could not link in `not_linked`. It may be asked for again: links already there\nare left alone.",
         "operationId": "batch",
         "parameters": [
           {
@@ -13989,7 +14366,7 @@
             }
           },
           "409": {
-            "description": "INVALID_STATE (the run is not drafted), STEP_IN_PROGRESS or IDEMPOTENCY_CONFLICT",
+            "description": "INVALID_STATE (the run is not drafted, or names no suppliers to link), STEP_IN_PROGRESS or IDEMPOTENCY_CONFLICT",
             "content": {
               "application/json": {
                 "schema": {
@@ -22775,6 +23152,327 @@
         ]
       }
     },
+    "/api/v1/supplier-imports": {
+      "get": {
+        "tags": [
+          "procurement"
+        ],
+        "summary": "Supplier imports, newest first. Requires `imports.approve`, or `imports.stage` with\n`procurement.supplier.manage`.",
+        "operationId": "list_supplier_imports",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1-200, default 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupplierImportPage"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "procurement"
+        ],
+        "summary": "Reads a supplier list file (the body: .xlsx, .xls or UTF-8 .csv, up to 10 MiB and 5,000\nrows), checks every row and keeps the check as a run: ok, possible duplicate (the name\nof a supplier in Medina or of an earlier row), already in Medina (its code), or error.\nNothing is created until the run is applied. Requires `imports.stage` and\n`procurement.supplier.manage`.",
+        "operationId": "check_supplier_import",
+        "parameters": [
+          {
+            "name": "file_name",
+            "in": "query",
+            "description": "The file's name: `.xlsx`, `.xls` or `.csv` decides how it is read.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "suppliers.xlsx"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupplierImportDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Over 10 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `file_name`, `file` (unreadable, empty, too many rows) or `columns.name` when no column is the name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/supplier-imports/template": {
+      "get": {
+        "tags": [
+          "procurement"
+        ],
+        "summary": "A CSV with the columns an import reads and one example row, which an import refuses.\nRequires `imports.stage` and `procurement.supplier.manage`.",
+        "operationId": "supplier_import_template",
+        "responses": {
+          "200": {
+            "description": "The template (.csv)",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/supplier-imports/{import_id}": {
+      "get": {
+        "tags": [
+          "procurement"
+        ],
+        "summary": "One supplier import with every row and, once applied, what became of each.",
+        "operationId": "get_supplier_import",
+        "parameters": [
+          {
+            "name": "import_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupplierImportDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/supplier-imports/{import_id}/apply": {
+      "post": {
+        "tags": [
+          "procurement"
+        ],
+        "summary": "Applies a checked import in one transaction: every row is checked again, then the ok rows\nand the possible duplicates named in `confirm_rows` become suppliers. A row without a code\nis given the next free `SUP-0001`. Errors and codes already in Medina are never applied.\nApplying an applied import returns it unchanged. Requires `imports.approve` and an\n`Idempotency-Key`.",
+        "operationId": "apply_supplier_import",
+        "parameters": [
+          {
+            "name": "import_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplySupplierImportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupplierImportDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "FILE_ALREADY_IMPORTED (another import of the same file was applied), DUPLICATE_CODE (a supplier took a code meanwhile: try again) or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `confirm_rows` naming a row that is not a possible duplicate",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/supplier-items": {
       "get": {
         "tags": [
@@ -25898,6 +26596,34 @@
           }
         }
       },
+      "ApplyEmployeeImportRequest": {
+        "type": "object",
+        "properties": {
+          "confirm_rows": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            },
+            "description": "Row numbers of the `duplicate` rows the person confirmed."
+          }
+        }
+      },
+      "ApplySupplierImportRequest": {
+        "type": "object",
+        "properties": {
+          "confirm_rows": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            },
+            "description": "Row numbers of possible duplicates the person confirmed as different suppliers."
+          }
+        }
+      },
       "ApproveCountRequest": {
         "type": "object",
         "description": "Every line with a variance needs a reason: `reason` applies to all of them, `lines`\noverrides it line by line.",
@@ -26646,7 +27372,8 @@
         "description": "A batch step over a drafted run's records.",
         "enum": [
           "submit",
-          "approve"
+          "approve",
+          "link"
         ]
       },
       "BatchStepRequest": {
@@ -33498,7 +34225,7 @@
         "properties": {
           "created": {
             "type": "object",
-            "description": "New drafts by kind, ingredients and formulations included.",
+            "description": "New drafts by kind, everything a row needed included.",
             "additionalProperties": {
               "type": "integer",
               "format": "int64"
@@ -33510,7 +34237,7 @@
           "drafted": {
             "type": "integer",
             "format": "int64",
-            "description": "Rows whose own record (manufacturer or product) is a new draft."
+            "description": "Rows whose own record (manufacturer, product or stock item) is a new draft."
           },
           "in_review": {
             "type": "integer",
@@ -33747,6 +34474,191 @@
               "string",
               "null"
             ]
+          }
+        }
+      },
+      "EmployeeImportDto": {
+        "type": "object",
+        "description": "An employee list file as checked, with every row; applied or not.",
+        "required": [
+          "id",
+          "file_name",
+          "status",
+          "columns",
+          "rows",
+          "counts",
+          "checked_by_name",
+          "checked_at"
+        ],
+        "properties": {
+          "applied_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "applied_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "checked_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "checked_by_name": {
+            "type": "string"
+          },
+          "columns": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomerImportColumnDto"
+            }
+          },
+          "counts": {
+            "$ref": "#/components/schemas/CustomerImportCountsDto"
+          },
+          "file_name": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EmployeeImportRowDto"
+            }
+          },
+          "sheet": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/CustomerImportStatusDto"
+          }
+        }
+      },
+      "EmployeeImportOutcomeDto": {
+        "type": "object",
+        "description": "What applying did with the row.",
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/CustomerImportOutcomeKindDto",
+            "description": "`created`: invited."
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the row was left out."
+          },
+          "user_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "EmployeeImportPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SupplierImportSummaryDto"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "EmployeeImportRowDto": {
+        "type": "object",
+        "required": [
+          "row",
+          "values",
+          "status",
+          "errors",
+          "notes",
+          "confirm"
+        ],
+        "properties": {
+          "confirm": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Why the row must be confirmed: wide access, or a name already used."
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomerImportRowErrorDto"
+            }
+          },
+          "left_out": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the row is left out: the person has access, or does not use the system."
+          },
+          "notes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "outcome": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EmployeeImportOutcomeDto",
+                "description": "Once applied."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "row": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The row's number in the file (the header is row 1).",
+            "minimum": 0
+          },
+          "status": {
+            "$ref": "#/components/schemas/CustomerImportRowStatusDto",
+            "description": "`duplicate`: invited only when confirmed (see `confirm`). `existing`: left out (see\n`left_out`)."
+          },
+          "values": {
+            "type": "object",
+            "description": "The values read, by field, as typed.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
           }
         }
       },
@@ -35306,7 +36218,8 @@
         "description": "What a file holds.",
         "enum": [
           "catalogue_list",
-          "manufacturer_list"
+          "manufacturer_list",
+          "product_template"
         ]
       },
       "ImportLimitSkippedDto": {
@@ -35363,7 +36276,7 @@
               "object",
               "null"
             ],
-            "description": "What the row was read as (`kind`: `medicine`, `device`, `other` or\n`manufacturer`), when it was read completely."
+            "description": "What the row was read as (`kind`: `medicine`, `device`, `other`, `manufacturer` or\n`item`), when it was read completely."
           },
           "cells": {
             "type": "array",
@@ -35533,7 +36446,7 @@
       },
       "ImportStepDto": {
         "type": "object",
-        "description": "A draft, submit or approve step: poll `GET /api/v1/imports/{run_id}/steps/{id}` until\nit is no longer `queued`.",
+        "description": "A draft, submit, approve or link step: poll `GET /api/v1/imports/{run_id}/steps/{id}` until\nit is no longer `queued`.",
         "required": [
           "id",
           "run_id",
@@ -35587,6 +36500,17 @@
             "type": "string",
             "format": "uuid"
           },
+          "link_summary": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LinkSummaryDto",
+                "description": "A done link step's counts."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "requested_at": {
             "type": "string",
             "format": "date-time"
@@ -35614,7 +36538,8 @@
         "enum": [
           "draft",
           "submit",
-          "approve"
+          "approve",
+          "link"
         ]
       },
       "ImportStepPage": {
@@ -36486,6 +37411,28 @@
           }
         }
       },
+      "KnownSupplierDto": {
+        "type": "object",
+        "description": "A supplier already in Medina.",
+        "required": [
+          "id",
+          "code",
+          "name"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "SUP-0001"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
       "LandedCostDto": {
         "type": "object",
         "required": [
@@ -36899,6 +37846,38 @@
           "refused": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "LinkSummaryDto": {
+        "type": "object",
+        "required": [
+          "linked",
+          "already",
+          "without_supplier",
+          "not_linked"
+        ],
+        "properties": {
+          "already": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The supplier already had the item."
+          },
+          "linked": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "not_linked": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NotLinkedDto"
+            },
+            "description": "Rows left as they were, in file order."
+          },
+          "without_supplier": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Rows that name no supplier."
           }
         }
       },
@@ -37846,6 +38825,44 @@
           },
           "reason": {
             "type": "string"
+          }
+        }
+      },
+      "NotLinkedDto": {
+        "type": "object",
+        "description": "A row whose stock item was not linked to its supplier.",
+        "required": [
+          "row_number",
+          "line",
+          "code",
+          "supplier",
+          "reason",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "The item's code in the file."
+          },
+          "line": {
+            "type": "integer",
+            "format": "int32",
+            "description": "File line of the row."
+          },
+          "message": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "description": "`SUPPLIER_NOT_FOUND`, `SUPPLIER_AMBIGUOUS`, `SUPPLIER_INACTIVE`, `UNVERIFIED_SKU` or\n`INVALID_UOM`."
+          },
+          "row_number": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "supplier": {
+            "type": "string",
+            "description": "The supplier as the row names it."
           }
         }
       },
@@ -49932,6 +50949,254 @@
             "type": "integer",
             "format": "int32",
             "description": "Send back as `expected_version` when editing."
+          }
+        }
+      },
+      "SupplierImportDto": {
+        "type": "object",
+        "description": "A supplier list file as checked, with every row; applied or not.",
+        "required": [
+          "id",
+          "file_name",
+          "status",
+          "columns",
+          "rows",
+          "counts",
+          "checked_by_name",
+          "checked_at"
+        ],
+        "properties": {
+          "applied_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "applied_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "checked_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "checked_by_name": {
+            "type": "string"
+          },
+          "columns": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomerImportColumnDto"
+            }
+          },
+          "counts": {
+            "$ref": "#/components/schemas/CustomerImportCountsDto"
+          },
+          "file_name": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SupplierImportRowDto"
+            }
+          },
+          "sheet": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/CustomerImportStatusDto"
+          }
+        }
+      },
+      "SupplierImportOutcomeDto": {
+        "type": "object",
+        "description": "What applying did with the row.",
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/CustomerImportOutcomeKindDto"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it was skipped."
+          },
+          "supplier_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "supplier_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "SupplierImportPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SupplierImportSummaryDto"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "SupplierImportRowDto": {
+        "type": "object",
+        "required": [
+          "row",
+          "values",
+          "status",
+          "errors",
+          "notes",
+          "candidates"
+        ],
+        "properties": {
+          "candidates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/KnownSupplierDto"
+            },
+            "description": "Suppliers already in Medina with the same name."
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomerImportRowErrorDto"
+            }
+          },
+          "existing": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/KnownSupplierDto",
+                "description": "The supplier already holding the row's code."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "notes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "outcome": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SupplierImportOutcomeDto",
+                "description": "Once applied."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "row": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The row's number in the file (the header is row 1).",
+            "minimum": 0
+          },
+          "same_as_row": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The earlier row of the file with the same name.",
+            "minimum": 0
+          },
+          "status": {
+            "$ref": "#/components/schemas/CustomerImportRowStatusDto"
+          },
+          "values": {
+            "type": "object",
+            "description": "The values read, by field, as typed.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "SupplierImportSummaryDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "file_name",
+          "status",
+          "counts",
+          "checked_by_name",
+          "checked_at"
+        ],
+        "properties": {
+          "applied_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "applied_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "checked_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "checked_by_name": {
+            "type": "string"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/CustomerImportCountsDto"
+          },
+          "file_name": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "$ref": "#/components/schemas/CustomerImportStatusDto"
           }
         }
       },

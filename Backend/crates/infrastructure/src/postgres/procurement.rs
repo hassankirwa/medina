@@ -201,6 +201,51 @@ async fn check_purchase_unit(
     }
 }
 
+/// Adds a supplier item inside the caller's transaction, with its rules and audit event:
+/// an approved SKU, in a unit approved for buying.
+pub(super) async fn insert_item(
+    conn: &mut PgConnection,
+    meta: &CommandMeta,
+    user: UserId,
+    new: &NewSupplierItem,
+) -> AppResult<SupplierItem> {
+    load_supplier(conn, meta.organization_id, new.supplier, true)
+        .await?
+        .ok_or(AppError::NotFound("supplier"))?;
+    check_purchase_unit(conn, meta.organization_id, new.sku, new.unit.as_str()).await?;
+    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "INSERT INTO supplier_items (id, organization_id, supplier_id, sku_id, unit_code,
+                                     supplier_item_code, preferred, created_by, updated_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8)
+         RETURNING {ITEM_COLUMNS}"
+    )))
+    .bind(SupplierItemId::new().as_uuid())
+    .bind(meta.organization_id.as_uuid())
+    .bind(new.supplier.as_uuid())
+    .bind(new.sku.as_uuid())
+    .bind(new.unit.as_str())
+    .bind(new.supplier_item_code.as_deref())
+    .bind(new.preferred)
+    .bind(user.as_uuid())
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(item_conflict)?;
+    let item = item_row(&row)?;
+    audit_meta(
+        conn,
+        meta,
+        AuditEntry {
+            action: "procurement.supplier_item.created",
+            object_type: "supplier_item",
+            object_id: Some(item.id.as_uuid()),
+            reason: None,
+            changes: json!({"after": item_audit(&item)}),
+        },
+    )
+    .await?;
+    Ok(item)
+}
+
 fn supplier_audit(s: &Supplier) -> serde_json::Value {
     json!({
         "code": s.code, "name": s.name, "payment_terms_days": s.payment_terms_days,
@@ -217,54 +262,79 @@ fn item_audit(i: &SupplierItem) -> serde_json::Value {
     })
 }
 
+/// Creates a supplier with its contacts and audit event, inside the caller's transaction.
+/// `import_run` is the list import it came from, if one.
+pub(super) async fn insert_supplier(
+    conn: &mut PgConnection,
+    meta: &CommandMeta,
+    new: &NewSupplier,
+    active: bool,
+    import_run: Option<Uuid>,
+) -> AppResult<Supplier> {
+    let user = actor(meta)?;
+    let id = SupplierId::new();
+    sqlx::query(
+        "INSERT INTO suppliers (id, organization_id, code, name, payment_terms_days,
+                                synthetic, active, import_run_id, created_by, updated_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9)",
+    )
+    .bind(id.as_uuid())
+    .bind(meta.organization_id.as_uuid())
+    .bind(new.code.as_str())
+    .bind(&new.name)
+    .bind(new.payment_terms_days)
+    .bind(new.synthetic)
+    .bind(active)
+    .bind(import_run)
+    .bind(user.as_uuid())
+    .execute(&mut *conn)
+    .await
+    .map_err(|e| match constraint(&e) {
+        Some((c, name)) if c == UNIQUE_VIOLATION && name == "suppliers_code_unique" => {
+            AppError::Duplicate {
+                code: "DUPLICATE_CODE",
+                message: format!("supplier code {} is already used", new.code.as_str()),
+            }
+        }
+        _ => db(e),
+    })?;
+    write_contacts(
+        &mut *conn,
+        meta.organization_id,
+        id.as_uuid(),
+        &new.contacts,
+    )
+    .await?;
+    let supplier = load_supplier(&mut *conn, meta.organization_id, id, false)
+        .await?
+        .ok_or_else(|| AppError::internal("supplier vanished"))?;
+    let mut changes = json!({"after": supplier_audit(&supplier)});
+    if let Some(run) = import_run {
+        changes["import_run_id"] = json!(run);
+    }
+    audit_meta(
+        &mut *conn,
+        meta,
+        AuditEntry {
+            action: "procurement.supplier.created",
+            object_type: "supplier",
+            object_id: Some(id.as_uuid()),
+            reason: None,
+            changes,
+        },
+    )
+    .await?;
+    Ok(supplier)
+}
+
 impl ProcurementStore for PgDirectory {
     async fn create_supplier(&self, meta: &CommandMeta, new: &NewSupplier) -> AppResult<Supplier> {
         const SCOPE: &str = "procurement.supplier.create";
-        let user = actor(meta)?;
         let mut tx = self.pool.begin().await.map_err(db)?;
         if let Claim::Replay(supplier) = claim(&mut tx, meta, SCOPE).await? {
             return Ok(supplier);
         }
-        let id = SupplierId::new();
-        sqlx::query(
-            "INSERT INTO suppliers (id, organization_id, code, name, payment_terms_days,
-                                    synthetic, created_by, updated_by)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $7)",
-        )
-        .bind(id.as_uuid())
-        .bind(meta.organization_id.as_uuid())
-        .bind(new.code.as_str())
-        .bind(&new.name)
-        .bind(new.payment_terms_days)
-        .bind(new.synthetic)
-        .bind(user.as_uuid())
-        .execute(&mut *tx)
-        .await
-        .map_err(|e| match constraint(&e) {
-            Some((c, name)) if c == UNIQUE_VIOLATION && name == "suppliers_code_unique" => {
-                AppError::Duplicate {
-                    code: "DUPLICATE_CODE",
-                    message: format!("supplier code {} is already used", new.code.as_str()),
-                }
-            }
-            _ => db(e),
-        })?;
-        write_contacts(&mut tx, meta.organization_id, id.as_uuid(), &new.contacts).await?;
-        let supplier = load_supplier(&mut tx, meta.organization_id, id, false)
-            .await?
-            .ok_or_else(|| AppError::internal("supplier vanished"))?;
-        audit_meta(
-            &mut tx,
-            meta,
-            AuditEntry {
-                action: "procurement.supplier.created",
-                object_type: "supplier",
-                object_id: Some(id.as_uuid()),
-                reason: None,
-                changes: json!({"after": supplier_audit(&supplier)}),
-            },
-        )
-        .await?;
+        let supplier = insert_supplier(&mut tx, meta, new, true, None).await?;
         complete(&mut tx, meta, SCOPE, &supplier).await?;
         tx.commit().await.map_err(db)?;
         Ok(supplier)
@@ -394,40 +464,7 @@ impl ProcurementStore for PgDirectory {
         if let Claim::Replay(item) = claim(&mut tx, meta, SCOPE).await? {
             return Ok(item);
         }
-        load_supplier(&mut tx, meta.organization_id, new.supplier, true)
-            .await?
-            .ok_or(AppError::NotFound("supplier"))?;
-        check_purchase_unit(&mut tx, meta.organization_id, new.sku, new.unit.as_str()).await?;
-        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
-            "INSERT INTO supplier_items (id, organization_id, supplier_id, sku_id, unit_code,
-                                         supplier_item_code, preferred, created_by, updated_by)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8)
-             RETURNING {ITEM_COLUMNS}"
-        )))
-        .bind(SupplierItemId::new().as_uuid())
-        .bind(meta.organization_id.as_uuid())
-        .bind(new.supplier.as_uuid())
-        .bind(new.sku.as_uuid())
-        .bind(new.unit.as_str())
-        .bind(new.supplier_item_code.as_deref())
-        .bind(new.preferred)
-        .bind(user.as_uuid())
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(item_conflict)?;
-        let item = item_row(&row)?;
-        audit_meta(
-            &mut tx,
-            meta,
-            AuditEntry {
-                action: "procurement.supplier_item.created",
-                object_type: "supplier_item",
-                object_id: Some(item.id.as_uuid()),
-                reason: None,
-                changes: json!({"after": item_audit(&item)}),
-            },
-        )
-        .await?;
+        let item = insert_item(&mut tx, meta, user, new).await?;
         complete(&mut tx, meta, SCOPE, &item).await?;
         tx.commit().await.map_err(db)?;
         Ok(item)

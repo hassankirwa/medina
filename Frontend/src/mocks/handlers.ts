@@ -10,6 +10,7 @@ import {
   customerImportHandlers,
   resetCustomers,
 } from "./customers";
+import { employeeImportHandlers, resetEmployeeImports } from "./employeeImports";
 import { financeHandlers, resetFinance } from "./finance";
 import { financeBillsHandlers, resetFinanceBills } from "./financeBills";
 import { financeCollectionsHandlers, resetFinanceCollections } from "./financeCollections";
@@ -33,6 +34,7 @@ import { resetStockCounts, stockCountHandlers } from "./stockCounts";
 import { resetStockLedger, stockLedgerHandlers } from "./stockLedger";
 import { taskHandlers } from "./tasks";
 import { dispatchHandlers } from "./dispatch";
+import { resetSupplierImports, supplierImportHandlers } from "./supplierImports";
 import { resetTelesales, telesalesHandlers } from "./telesales";
 import { resetTransfers, transferHandlers } from "./transfers";
 import { resetWarehouse, warehouseHandlers } from "./warehouse";
@@ -48,6 +50,8 @@ export function resetMockState(): void {
   resetFinanceSettings();
   resetImports();
   resetProcurement();
+  resetSupplierImports();
+  resetEmployeeImports();
   resetProductsModule();
   resetSalesOrders();
   resetStockLedger();
@@ -129,6 +133,8 @@ export const handlers = [
   ...stockCountHandlers,
   ...catalogueHandlers,
   ...importHandlers,
+  ...supplierImportHandlers,
+  ...employeeImportHandlers,
   ...procurementHandlers,
   ...productsModuleHandlers,
   ...transferHandlers,

@@ -238,7 +238,7 @@ One uploaded file. A file is identified by its SHA-256: staging the same bytes a
 
 | Column | Type | Meaning |
 | --- | --- | --- |
-| kind | import_kind | `catalogue_list` (the client's product list). Later kinds add values |
+| kind | import_kind | `catalogue_list` (the client's product list), `manufacturer_list` (2d.R4a) or `product_template` (the Excel template, see [below](#product-template-import)) |
 | file_name | text | Name as uploaded, 1–255 characters, no folder separators |
 | sha256 | text | Lower-case hex SHA-256 of the bytes as uploaded (a UTF-8 byte-order mark included) |
 | size_bytes | bigint | > 0. The application accepts at most 20 MiB |
@@ -333,7 +333,7 @@ No migration. The import steps over HTTP, documented in `docs/api/openapi.json` 
 
 | Method and path | Does | Permission |
 | --- | --- | --- |
-| `POST /api/v1/imports?kind=…&file_name=…` | Stage a CSV file (body `text/csv`, up to 20 MiB); `201`, or `200` with the first run for a file staged before | `imports.stage` |
+| `POST /api/v1/imports?kind=…&file_name=…` | Stage a file (body `application/octet-stream`; CSV up to 20 MiB, the product template also as Excel, up to 10 MiB); `201`, or `200` with the first run for a file staged before | `imports.stage` |
 | `GET /api/v1/imports`, `GET /api/v1/imports/{run_id}` | Runs, newest first; one run with its parse and draft summaries | `imports.stage` |
 | `GET /api/v1/imports/{run_id}/rows?reason=…` | Rows in file order with their latest parse: the review list | `imports.stage` |
 | `GET`/`POST /api/v1/imports/form-mappings` | List mappings (`?status=`); propose one (`Idempotency-Key`) | `imports.stage` |
@@ -342,13 +342,22 @@ No migration. The import steps over HTTP, documented in `docs/api/openapi.json` 
 | `POST /api/v1/imports/{run_id}/draft` | Ask for drafts (`expected_version`); queued since 2d.R7, see below | `imports.stage`, `catalogue.draft` |
 | `POST /api/v1/imports/{run_id}/submit` or `/approve` | Ask for a batch review (`Idempotency-Key`); queued since 2d.R7, see below | submit: `imports.stage`, `catalogue.draft`; approve: `imports.approve`, `catalogue.approve` |
 
+## Product template import
+Migration `20261229000003_product_template_import.sql`: import kind `product_template`, step `link`, and the units `suppository` and `pessary` for every organization. Rules: [ADR 0011](adr/0011-catalogue-list-import-and-unverified-manufacturers.md), last notes. Reader (pure): `medina_domain::catalogue::item_import`.
+
+- **Upload:** the first sheet of the Excel template, or a CSV with the same headers. Missing columns are refused at once (`MISSING_COLUMNS`). `GET /api/v1/imports/product-template` gives an empty CSV.
+- **Review reasons** added to `import_row_results.reasons`: `example_row` (the template's example), `pack_unreadable` (sold by, pieces or one piece not clear), `pack_repeated` (the same item and pack under another code).
+- **Drafts:** a row becomes, or is linked to, a manufacturer, brand, ingredients, formulation, product, stock item (`sku`) and sale unit (`sku_uom`), all in `import_row_records`. The item code is kept as `legacy_code` on the row's `sku` record there; a code imported before is linked, not drafted.
+- **Link:** `POST /api/v1/imports/{run_id}/link` (`imports.stage` and `procurement.supplier.manage`) links each approved stock item to the supplier with exactly the row's name, as a supplier item, preferred unless the item has a preferred supplier. The step's result counts items linked, linked before and without a supplier, and lists each row not linked with its reason. It can be asked for again.
+- **Not loaded:** wholesale, retail and buying price and VAT stay in `import_rows.cells`.
+
 ## Import steps (increment 2d.R7)
 Migration `20261124000003_import_steps.sql`. Drafting and batch review take about 20 s for the client's 5,000-row list (2d.R6), so a request only asks for them: table `import_steps` keeps the step, and the worker (`medina-worker`, ADR 0003) runs it.
 
 | Column | Meaning |
 | --- | --- |
 | `id`, `organization_id`, `run_id` | The step, of one run of the organization |
-| `step` | `draft`, `submit` or `approve` (`import_step_kind`) |
+| `step` | `draft`, `submit`, `approve` or `link` (`import_step_kind`) |
 | `status` | `queued` until the worker has run it, then `done` or `failed` for good (`import_step_status`) |
 | `expected_version` | The run version the requester saw; drafting checks it again when it runs. Drafts only |
 | `requested_by`, `session_id`, `request_id` | Who asked, in which session and request: the worker acts as them, so the drafts, reviews and audit events are theirs |
@@ -457,9 +466,21 @@ Migration `20261127000001_suppliers.sql`; decisions in ADR 0013. Prototype suppl
 | blocked, blocked_reason | boolean, text | A blocked supplier gets no new purchase order; the reason is present exactly when blocked (`suppliers_block_has_reason`) |
 | synthetic | boolean | A made-up supplier; never changes (trigger `suppliers_fixed_identity`) |
 | active, version | boolean, integer | `version` is the `expected_version` for edits |
+| import_run_id | uuid | The list import that created the supplier (`list_import_runs`); null when typed in |
 | created_by/at, updated_by/at | | Who and when |
 
 Rows are never deleted.
+
+### list_import_runs
+Migration `20261229000001_list_import_runs.sql` (plan `four_imports_plan`, section 4). One list file as checked and, once, as applied; `kind` says what it lists (`suppliers`; each new kind is added by its own migration). Suppliers: `POST /supplier-imports` needs `imports.stage` and `procurement.supplier.manage`; `POST /supplier-imports/{id}/apply` needs `imports.approve`. Written by `postgres/supplier_import.rs`; audit events `procurement.supplier.import_checked` and `.import_applied` (object `list_import_run`), and `procurement.supplier.created` with `import_run_id` per supplier; idempotency scope `procurement.supplier.import.apply`.
+
+Employees (`20261229000002_employee_imports.sql`, plan section 5): `POST /employee-imports` and `/{id}/apply` both need `identity.user.manage`. Written by `postgres/employee_import.rs`, on the shared `postgres/list_import.rs`; audit events `identity.member.import_checked` and `.import_applied`, and `identity.member.invited` with `import_run_id` per person; idempotency scope `users.import.apply`.
+
+The columns are those of `customer_import_runs`, with the same meaning, and `kind`. `guard_list_import_run`: an applied run never changes, and a run's kind, file and checker never do. A file is applied once per organization and kind (`list_import_runs_file_once`; `FILE_ALREADY_IMPORTED`). Never deleted.
+
+Applying checks every row again: ok rows and the duplicate rows (same `name_key` as a supplier or an earlier row) named in `confirm_rows` are created, with `synthetic` false; error rows and rows whose code is already a supplier's are skipped (updates are not imported). A row without a code gets the next free `SUP-0001` after every code in the file. Imports of one organization apply one at a time (advisory lock); a row named like a supplier added since the check is skipped.
+
+For employees, a `duplicate` row is one that waits for a tick, with its reasons in `confirm`: Director, Finance officer or System administrator, every branch, or a name already used. An `existing` row is left out, with the reason in `left_out`: the email has access already, or the person does not use the system. Applying invites the ok rows and the ticked ones, and never changes anyone's access. Phone, department, job title and the training answer stay in the run's rows; no profile holds them.
 
 ### supplier_contacts
 Up to 20 per supplier, by `position`: `name` (1-200), `role`, `phone` (digits, spaces, `( ) -`, leading `+`), `email`. Replaced as a set when the supplier is edited.

@@ -12,7 +12,7 @@ use medina_application::context::{Actor, CommandMeta, Page, Paged};
 use medina_application::imports::{
     IMPORT_STEP_JOB, brand_draft, branded_product_draft, decide_batch, decide_draft, decide_link,
     decide_mapping_review, decide_parse, formulation_draft, ingredient_draft, left_out_code,
-    parse_rows, sale_unit_draft, sku_draft, step_error,
+    next_step, parse_rows, sale_unit_draft, sku_draft, step_error,
 };
 use medina_application::ports::catalogue::{CatalogueDraft, RecordRef, ReviewRequest};
 use medina_application::ports::imports::{
@@ -28,6 +28,7 @@ use medina_domain::catalogue::lifecycle::CatalogueEntity;
 use medina_domain::catalogue::list_import::{Candidate, MappedForm, ReviewReason};
 use medina_domain::catalogue::naming::normalize_name;
 use medina_domain::catalogue::packaging::UnitCode;
+use medina_domain::identity::Permission;
 use medina_domain::sales::customers::name_key;
 use medina_domain::shared::ids::{
     BrandId, FormMappingId, FormulationId, ImportRunId, ImportStepId, IngredientId, ManufacturerId,
@@ -42,6 +43,7 @@ use super::PgDirectory;
 use super::catalogue::{apply_review, flag_drafted, insert_import_draft, insert_unit_of_new_sku};
 use super::jobs::{NewJob, PgJobQueue};
 use super::procurement::insert_item;
+use super::products::mark_cold_chain;
 use super::support::{
     AuditEntry, Claim, UNIQUE_VIOLATION, audit_meta, check_version, claim, complete, constraint, db,
 };
@@ -165,6 +167,121 @@ async fn finish_step(
         Some(row) => step_row(&row),
         None => step_by_id(conn, step).await,
     }
+}
+
+/// Keeps a step asked for by `meta`'s person, with its job and audit event.
+async fn queue_step(
+    conn: &mut PgConnection,
+    meta: &CommandMeta,
+    run: ImportRunId,
+    step: ImportStepKind,
+    expected_version: Option<i32>,
+) -> AppResult<ImportStep> {
+    let user = user_of(meta, "asking for an import step")?;
+    let session = match &meta.actor {
+        Actor::User { session_id, .. } => session_id.clone(),
+        Actor::OperatorCli { .. } | Actor::Service { .. } => None,
+    };
+    let id = ImportStepId::new();
+    let row = sqlx::query(AssertSqlSafe(format!(
+        "INSERT INTO import_steps
+            (id, organization_id, run_id, step, expected_version, requested_by, session_id,
+             request_id)
+         VALUES ($1, $2, $3, $4::import_step_kind, $5, $6, $7, $8)
+         RETURNING {STEP_COLUMNS}"
+    )))
+    .bind(id.as_uuid())
+    .bind(meta.organization_id.as_uuid())
+    .bind(run.as_uuid())
+    .bind(step.as_str())
+    .bind(match step {
+        ImportStepKind::Draft => expected_version,
+        ImportStepKind::Submit | ImportStepKind::Approve | ImportStepKind::Link => None,
+    })
+    .bind(user.as_uuid())
+    .bind(session)
+    .bind(meta.request_id.as_deref())
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)?;
+    let asked = step_row(&row)?;
+    PgJobQueue::enqueue(
+        &mut *conn,
+        &NewJob {
+            dedupe_key: Some(format!("import_step:{id}")),
+            ..NewJob::new(IMPORT_STEP_JOB, json!({"step_id": id}))
+        },
+    )
+    .await
+    .map_err(db)?;
+    audit_meta(
+        conn,
+        meta,
+        AuditEntry {
+            action: match step {
+                ImportStepKind::Draft => "imports.run.draft_requested",
+                ImportStepKind::Submit => "imports.run.submit_requested",
+                ImportStepKind::Approve => "imports.run.approve_requested",
+                ImportStepKind::Link => "imports.run.link_requested",
+            },
+            object_type: "import_run",
+            object_id: Some(run.as_uuid()),
+            reason: None,
+            changes: json!({"step_id": id}),
+        },
+    )
+    .await?;
+    Ok(asked)
+}
+
+/// Queues what follows a finished step by itself (`next_step`), if anything.
+async fn queue_next(
+    conn: &mut PgConnection,
+    meta: &CommandMeta,
+    done: &ImportStep,
+) -> AppResult<()> {
+    let run = lock_run(conn, meta.organization_id.as_uuid(), done.run_id).await?;
+    let Some(next) = next_step(run.kind, done) else {
+        return Ok(());
+    };
+    let mut meta = meta.clone();
+    if next == ImportStepKind::Link {
+        let Some(actor) = may_link(conn, done).await? else {
+            return Ok(());
+        };
+        meta.actor = actor;
+    }
+    queue_step(conn, &meta, done.run_id, next, None).await?;
+    Ok(())
+}
+
+/// Who an approval's links are made as: whoever drafted the run, else whoever approved it,
+/// if they hold the permissions `request_link` needs today.
+async fn may_link(conn: &mut PgConnection, approval: &ImportStep) -> AppResult<Option<Actor>> {
+    let needs = [Permission::ImportStage, Permission::SupplierManage].map(Permission::code);
+    let row: Option<(Uuid, Option<String>)> = sqlx::query_as(
+        "SELECT s.requested_by, s.session_id
+         FROM import_steps s
+         JOIN users u ON u.id = s.requested_by AND u.status = 'active'
+         JOIN memberships m ON m.user_id = s.requested_by
+              AND m.organization_id = s.organization_id AND m.status = 'active'
+         WHERE s.run_id = $1 AND ((s.step = 'draft' AND s.status = 'done') OR s.id = $2)
+           AND (SELECT count(DISTINCT rp.permission_code)
+                FROM membership_roles r
+                JOIN role_permissions rp ON rp.role_code = r.role_code
+                WHERE r.membership_id = m.id AND rp.permission_code = ANY($3)) = cardinality($3)
+         ORDER BY s.step = 'draft' DESC LIMIT 1",
+    )
+    .bind(approval.run_id.as_uuid())
+    .bind(approval.id.as_uuid())
+    .bind(&needs[..])
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db)?;
+    Ok(row.map(|(user, session_id)| Actor::User {
+        user_id: UserId::from_uuid(user),
+        session_id,
+    }))
 }
 
 fn mapping_row(row: &PgRow) -> AppResult<FormMapping> {
@@ -409,6 +526,9 @@ impl Drafter<'_> {
             .last()
             .map(|r| ProductId::from_uuid(r.id))
             .ok_or_else(|| AppError::internal("an item without its product"))?;
+        if item.cold_chain {
+            mark_cold_chain(self.conn, self.meta, self.user, product).await?;
+        }
         let (new, key) = sku_draft(product, &item.pack)?;
         let known = self.by_identity(CatalogueEntity::Sku, &key).await?;
         let sku = self
@@ -885,11 +1005,6 @@ impl ImportStore for PgDirectory {
         step: ImportStepKind,
         expected_version: Option<i32>,
     ) -> AppResult<ImportStep> {
-        let user = user_of(meta, "asking for an import step")?;
-        let session = match &meta.actor {
-            Actor::User { session_id, .. } => session_id.clone(),
-            Actor::OperatorCli { .. } => None,
-        };
         let org = meta.organization_id.as_uuid();
         let scope = format!("imports.run.{step}");
         let mut tx = self.pool.begin().await.map_err(db)?;
@@ -923,55 +1038,7 @@ impl ImportStore for PgDirectory {
                     .into(),
             });
         }
-        let id = ImportStepId::new();
-        let row = sqlx::query(AssertSqlSafe(format!(
-            "INSERT INTO import_steps
-                (id, organization_id, run_id, step, expected_version, requested_by, session_id,
-                 request_id)
-             VALUES ($1, $2, $3, $4::import_step_kind, $5, $6, $7, $8)
-             RETURNING {STEP_COLUMNS}"
-        )))
-        .bind(id.as_uuid())
-        .bind(org)
-        .bind(run.as_uuid())
-        .bind(step.as_str())
-        .bind(match step {
-            ImportStepKind::Draft => expected_version,
-            ImportStepKind::Submit | ImportStepKind::Approve | ImportStepKind::Link => None,
-        })
-        .bind(user.as_uuid())
-        .bind(session)
-        .bind(meta.request_id.as_deref())
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(db)?;
-        let asked = step_row(&row)?;
-        PgJobQueue::enqueue(
-            &mut *tx,
-            &NewJob {
-                dedupe_key: Some(format!("import_step:{id}")),
-                ..NewJob::new(IMPORT_STEP_JOB, json!({"step_id": id}))
-            },
-        )
-        .await
-        .map_err(db)?;
-        audit_meta(
-            &mut tx,
-            meta,
-            AuditEntry {
-                action: match step {
-                    ImportStepKind::Draft => "imports.run.draft_requested",
-                    ImportStepKind::Submit => "imports.run.submit_requested",
-                    ImportStepKind::Approve => "imports.run.approve_requested",
-                    ImportStepKind::Link => "imports.run.link_requested",
-                },
-                object_type: "import_run",
-                object_id: Some(run.as_uuid()),
-                reason: None,
-                changes: json!({"step_id": id}),
-            },
-        )
-        .await?;
+        let asked = queue_step(&mut tx, meta, run, step, expected_version).await?;
         complete(&mut tx, meta, &scope, &asked).await?;
         tx.commit().await.map_err(db)?;
         Ok(asked)
@@ -1023,7 +1090,9 @@ impl ImportStore for PgDirectory {
         let finished = match outcome {
             Ok(result) => {
                 work.commit().await.map_err(db)?;
-                finish_step(&mut tx, step.as_uuid(), Ok(result)).await?
+                let done = finish_step(&mut tx, step.as_uuid(), Ok(result)).await?;
+                queue_next(&mut tx, &meta, &done).await?;
+                done
             }
             Err(error) => {
                 let Some(refused) = step_error(&error) else {

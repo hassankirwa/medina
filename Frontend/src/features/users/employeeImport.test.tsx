@@ -73,7 +73,7 @@ describe("employee import", () => {
   it("is only for those who manage users", async () => {
     // A director reads User Administration, but invites nobody.
     const view = signInAs("director", "/m/user-admin");
-    expect(await screen.findByText("Not built yet.")).toBeVisible();
+    expect(await screen.findByRole("heading", { level: 1, name: "Users" })).toBeVisible();
     expect(screen.queryByRole("link", { name: "Import employees" })).toBeNull();
     view.unmount();
     signInAs("head", "/users/import");

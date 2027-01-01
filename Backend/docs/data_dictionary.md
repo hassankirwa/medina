@@ -71,6 +71,20 @@ A membership's roles, and its explicit branch grants. Both carry `organization_i
 ### permissions / roles / role_permissions
 Seeded by migration. `permissions.scope` is `organization` or `branch`. See [access_model.md](access_model.md).
 
+### login_emails
+Migration `20270101000001_login_emails.sql`. One row per invitation or password-reset email asked for. Keycloak writes and sends the email; neither the link nor a password is ever stored in Medina.
+
+| Column | Type | Meaning |
+| --- | --- | --- |
+| organization_id, user_id | uuid | The member it is for (composite FK to `memberships`) |
+| purpose | text | `invitation` (not signed in yet; also creates the login if there is none) or `password_reset` |
+| status | text | `pending` until the worker ends it once, then `sent` or `failed`. At most one `pending` per member |
+| error | text, nullable | Why it failed, in words for an administrator; only when `failed` |
+| requested_by | uuid, nullable | Who invited the person or pressed the button |
+| requested_at, finished_at | timestamptz | `finished_at` only once ended |
+
+Queued in the same transaction as the invitation (one at a time or from a file), or by `POST /users/{id}/login-email` (`identity.user.manage`, idempotency scope `users.login_email`). Job kind `login_email`, five tries. Audit events on the user: `identity.login_email.requested`, and `.sent` or `.failed` by the service actor. Written by `postgres/login_emails.rs`. Nothing is queued where `KEYCLOAK_URL` is unset.
+
 ### revoked_sessions
 | Column | Type | Meaning |
 | --- | --- | --- |
@@ -345,8 +359,11 @@ No migration. The import steps over HTTP, documented in `docs/api/openapi.json` 
 ## Product template import
 Migration `20261229000003_product_template_import.sql`: import kind `product_template`, step `link`, and the units `suppository` and `pessary` for every organization. Rules: [ADR 0011](adr/0011-catalogue-list-import-and-unverified-manufacturers.md), last notes. Reader (pure): `medina_domain::catalogue::item_import`.
 
-- **Upload:** the first sheet of the Excel template, or a CSV with the same headers. Missing columns are refused at once (`MISSING_COLUMNS`). `GET /api/v1/imports/product-template` gives an empty CSV.
-- **Review reasons** added to `import_row_results.reasons`: `example_row` (the template's example), `pack_unreadable` (sold by, pieces or one piece not clear), `pack_repeated` (the same item and pack under another code).
+- **Upload:** the first sheet of the Excel template, or a CSV with the same headers. The rows are parsed in the same request. Missing columns are refused at once (`MISSING_COLUMNS`). `GET /api/v1/imports/product-template` gives the Excel template with its dropdowns and instructions: `docs/braison/templates/medina_products_template.xlsx`, built into the program, so a change to that file needs a rebuild.
+- **Review reasons** added to `import_row_results.reasons`: `example_row` (the template's example), `pack_unreadable` (sold by, pieces or one piece not clear), `pack_repeated` (the same item and pack under another code), `cold_chain_unreadable` (neither Yes, No nor blank).
+- **Forms:** the template's own form list has built-in meanings (`item_import::template_forms`), used unless the organization approved another mapping for the same wording. Vague ones (Powder, Other, nasal, injection more than one way) always go to review.
+- **Cold chain** (optional column): Yes marks the draft product's `product_profiles.cold_chain`; an approved product is not changed.
+- **Steps that follow by themselves** (`imports::next_step`): `submit` after a draft step that created something, as the same person; `link` after an approval that approved something, as whoever asked for the drafts, or else the approver, if they hold `imports.stage` and `procurement.supplier.manage` at that moment. If neither does, someone who may asks for `link`.
 - **Drafts:** a row becomes, or is linked to, a manufacturer, brand, ingredients, formulation, product, stock item (`sku`) and sale unit (`sku_uom`), all in `import_row_records`. The item code is kept as `legacy_code` on the row's `sku` record there; a code imported before is linked, not drafted.
 - **Link:** `POST /api/v1/imports/{run_id}/link` (`imports.stage` and `procurement.supplier.manage`) links each approved stock item to the supplier with exactly the row's name, as a supplier item, preferred unless the item has a preferred supplier. The step's result counts items linked, linked before and without a supplier, and lists each row not linked with its reason. It can be asked for again.
 - **Not loaded:** wholesale, retail and buying price and VAT stay in `import_rows.cells`.

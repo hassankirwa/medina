@@ -143,6 +143,48 @@ async fn load_profile(
     })
 }
 
+/// Marks a draft product as cold chain. An approved product keeps what a person set.
+pub(super) async fn mark_cold_chain(
+    conn: &mut PgConnection,
+    meta: &CommandMeta,
+    user: UserId,
+    product: ProductId,
+) -> AppResult<()> {
+    let org = meta.organization_id;
+    let before = load_profile(conn, org, product, true).await?;
+    let marked = sqlx::query(
+        "INSERT INTO product_profiles (organization_id, product_id, cold_chain, version, updated_by)
+         SELECT organization_id, id, true, 1, $3 FROM products
+         WHERE organization_id = $1 AND id = $2 AND status = 'draft'
+         ON CONFLICT (organization_id, product_id) DO UPDATE
+             SET cold_chain = true, version = product_profiles.version + 1,
+                 updated_by = EXCLUDED.updated_by, updated_at = now()
+             WHERE NOT product_profiles.cold_chain",
+    )
+    .bind(org.as_uuid())
+    .bind(product.as_uuid())
+    .bind(user.as_uuid())
+    .execute(&mut *conn)
+    .await
+    .map_err(db)?;
+    if marked.rows_affected() == 0 {
+        return Ok(());
+    }
+    let after = load_profile(conn, org, product, false).await?;
+    audit_meta(
+        conn,
+        meta,
+        AuditEntry {
+            action: "products.profile.updated",
+            object_type: "product",
+            object_id: Some(product.as_uuid()),
+            reason: None,
+            changes: json!({"before": profile_audit(&before), "after": profile_audit(&after)}),
+        },
+    )
+    .await
+}
+
 fn profile_audit(p: &ProductProfile) -> serde_json::Value {
     json!({
         "category_id": p.category.as_ref().map(|c| c.id),

@@ -2,18 +2,20 @@
 
 use medina_application::context::{CommandMeta, Page, Paged};
 use medina_application::ports::identity::VerifiedToken;
+use medina_application::ports::login_emails::{LoginEmail, LoginEmailPurpose};
 use medina_application::ports::store::{
     AccountRecord, IdentityStore, InviteMember, Member, MemberAccess, MembershipRecord,
     MembershipStatus, Organization, Role, UserStatus,
 };
 use medina_application::{AppError, AppResult};
-use medina_domain::shared::ids::{BranchId, MembershipId, OrganizationId, UserId};
+use medina_domain::shared::ids::{BranchId, LoginEmailId, MembershipId, OrganizationId, UserId};
 use serde_json::json;
 use sqlx::postgres::PgRow;
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
 use super::PgDirectory;
+use super::login_emails::queue_login_email;
 use super::support::{
     AuditEntry, Claim, UNIQUE_VIOLATION, audit, audit_meta, check_version, claim, complete,
     constraint, db,
@@ -66,9 +68,35 @@ macro_rules! member_select {
            COALESCE((SELECT array_agg(r.role_code ORDER BY r.role_code)
                      FROM membership_roles r WHERE r.membership_id = m.id), '{}') AS roles,
            COALESCE((SELECT array_agg(g.branch_id ORDER BY g.branch_id)
-                     FROM branch_grants g WHERE g.membership_id = m.id), '{}') AS branch_ids
-    FROM memberships m JOIN users u ON u.id = m.user_id"
+                     FROM branch_grants g WHERE g.membership_id = m.id), '{}') AS branch_ids,
+           le.id AS login_email_id, le.purpose AS login_email_purpose,
+           le.status AS login_email_status, le.error AS login_email_error,
+           le.requested_at AS login_email_requested_at, le.finished_at AS login_email_finished_at
+    FROM memberships m JOIN users u ON u.id = m.user_id
+    LEFT JOIN LATERAL (
+        SELECT * FROM login_emails e
+        WHERE e.organization_id = m.organization_id AND e.user_id = m.user_id
+        ORDER BY e.requested_at DESC, e.id DESC LIMIT 1) le ON true"
     };
+}
+
+fn login_email_row(row: &PgRow) -> AppResult<Option<LoginEmail>> {
+    let Some(id) = row
+        .try_get::<Option<Uuid>, _>("login_email_id")
+        .map_err(db)?
+    else {
+        return Ok(None);
+    };
+    let purpose: String = row.try_get("login_email_purpose").map_err(db)?;
+    let status: String = row.try_get("login_email_status").map_err(db)?;
+    Ok(Some(LoginEmail {
+        id: LoginEmailId::from_uuid(id),
+        purpose: purpose.parse().map_err(AppError::internal)?,
+        status: status.parse().map_err(AppError::internal)?,
+        error: row.try_get("login_email_error").map_err(db)?,
+        requested_at: row.try_get("login_email_requested_at").map_err(db)?,
+        finished_at: row.try_get("login_email_finished_at").map_err(db)?,
+    }))
 }
 
 fn member_row(row: &PgRow) -> AppResult<Member> {
@@ -85,10 +113,11 @@ fn member_row(row: &PgRow) -> AppResult<Member> {
         branch_ids: branch_ids(row.try_get("branch_ids").map_err(db)?),
         version: row.try_get("version").map_err(db)?,
         created_at: row.try_get("created_at").map_err(db)?,
+        login_email: login_email_row(row)?,
     })
 }
 
-async fn load_member(
+pub(super) async fn load_member(
     conn: &mut PgConnection,
     org: OrganizationId,
     user: UserId,
@@ -375,12 +404,14 @@ impl PgDirectory {
 
 /// Creates the user if the email is new, then the membership with its roles and branches, and
 /// the audit event, inside the caller's transaction. `import_run` is the list import it came
-/// from, if one.
+/// from, if one. With `login_email`, someone who has not signed in yet is also emailed a link
+/// to choose a password.
 pub(super) async fn insert_invitation(
     conn: &mut PgConnection,
     meta: &CommandMeta,
     invite: &InviteMember,
     import_run: Option<Uuid>,
+    login_email: bool,
 ) -> AppResult<UserId> {
     let org = meta.organization_id;
     validate_access(&mut *conn, org, &invite.access).await?;
@@ -395,11 +426,12 @@ pub(super) async fn insert_invitation(
     .execute(&mut *conn)
     .await
     .map_err(db)?;
-    let user_id: Uuid = sqlx::query_scalar("SELECT id FROM users WHERE lower(email) = lower($1)")
-        .bind(&invite.email)
-        .fetch_one(&mut *conn)
-        .await
-        .map_err(db)?;
+    let (user_id, signs_in_first): (Uuid, bool) =
+        sqlx::query_as("SELECT id, status = 'invited' FROM users WHERE lower(email) = lower($1)")
+            .bind(&invite.email)
+            .fetch_one(&mut *conn)
+            .await
+            .map_err(db)?;
 
     let membership = MembershipId::new();
     sqlx::query(
@@ -440,7 +472,11 @@ pub(super) async fn insert_invitation(
         },
     )
     .await?;
-    Ok(UserId::from_uuid(user_id))
+    let user = UserId::from_uuid(user_id);
+    if login_email && signs_in_first {
+        queue_login_email(&mut *conn, meta, user, LoginEmailPurpose::Invitation).await?;
+    }
+    Ok(user)
 }
 
 impl IdentityStore for PgDirectory {
@@ -587,7 +623,7 @@ impl IdentityStore for PgDirectory {
         if let Claim::Replay(member) = claim(&mut tx, meta, SCOPE).await? {
             return Ok(member);
         }
-        let user_id = insert_invitation(&mut tx, meta, invite, None).await?;
+        let user_id = insert_invitation(&mut tx, meta, invite, None, self.login_emails).await?;
         let member = load_member(&mut tx, org, user_id)
             .await?
             .ok_or_else(|| AppError::internal("invited member not found"))?;

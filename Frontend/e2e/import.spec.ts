@@ -11,7 +11,9 @@ test("catalogue import is a Products tab and works at every size", async ({ page
   await expect(page.getByRole("heading", { name: "Import", level: 1 })).toBeVisible();
   await expectNoHorizontalScroll(page);
 
-  await page.getByLabel("File holds").selectOption({ label: "Product list" });
+  await page.getByText("Other file types").click();
+  await expectNoHorizontalScroll(page);
+  await page.getByRole("button", { name: "Product list" }).click();
   await page.getByLabel("CSV file").setInputFiles({
     name: "synthetic.csv",
     mimeType: "text/csv",
@@ -40,23 +42,13 @@ test("a filled-in product template reads at every size", async ({ page }) => {
     ),
   });
   await page.getByRole("button", { name: "Upload" }).click();
-  await page.getByRole("button", { name: "Read the rows" }).click();
   await expect(page.getByRole("button", { name: /^Example row/ })).toBeVisible();
   await expect(page.getByText("Suppliers linked")).toBeVisible();
   await expectNoHorizontalScroll(page);
 
-  await page.getByRole("button", { name: "Make drafts" }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Make drafts" }).click();
+  await page.getByRole("button", { name: "Create 1 product" }).click();
   await expect(page.getByRole("heading", { name: "Drafts made" })).toBeVisible();
-  await expect(page.getByText(/1 stock item · 1 pack size/).first()).toBeVisible();
-  await expectNoHorizontalScroll(page);
-});
-
-test("the template's forms are proposed together at every size", async ({ page }) => {
-  await signInAs(page, "Brian Kiptoo", "/products/import/mappings");
-  await expect(page.getByRole("heading", { name: "Forms in the product template" })).toBeVisible();
-  await expectNoHorizontalScroll(page);
-  await page.getByRole("button", { name: "Propose all 22" }).click();
-  await expect(page.getByText(/All proposed/)).toBeVisible();
+  await expect(page.getByText(/1 stock item · 1 pack size submitted/)).toBeVisible();
+  await expect(page.getByText(/^Waiting for a second person to approve/)).toBeVisible();
   await expectNoHorizontalScroll(page);
 });

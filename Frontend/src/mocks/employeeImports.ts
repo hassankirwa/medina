@@ -53,6 +53,8 @@ const manages = (me: Me | null) => has(me, "identity.user.manage");
 
 /** Emails given access by an import, beside the personas. */
 let invited = new Map<string, string>();
+/** The people an import invited, as the Users list shows them. */
+export const importedPeople = () => [...invited].map(([email, name]) => ({ email, name }));
 
 const ROLES = [
   "Telesales agent",

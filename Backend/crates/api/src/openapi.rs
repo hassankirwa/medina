@@ -42,7 +42,7 @@ impl Modify for BearerAuth {
         employee_imports::check, employee_imports::list, employee_imports::get,
         employee_imports::apply, employee_imports::template,
         users::roles, users::list, users::invite, users::get, users::set_access,
-        users::suspend, users::reactivate, users::revoke_sessions,
+        users::suspend, users::reactivate, users::revoke_sessions, users::send_login_email,
         audit::list,
         catalogue::list, catalogue::create, catalogue::get, catalogue::replace,
         catalogue::review, catalogue::duplicate_flags, catalogue::resolve_flag,

@@ -13,13 +13,15 @@ pub enum Actor {
     },
     /// An operator running the `medina` CLI with direct database access.
     OperatorCli { label: String },
+    /// Medina itself, finishing queued work.
+    Service { label: String },
 }
 
 impl Actor {
     pub fn user_id(&self) -> Option<UserId> {
         match self {
             Actor::User { user_id, .. } => Some(*user_id),
-            Actor::OperatorCli { .. } => None,
+            Actor::OperatorCli { .. } | Actor::Service { .. } => None,
         }
     }
 }

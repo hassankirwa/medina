@@ -538,7 +538,7 @@ Brainstormed from the workspace's 16 modules, the PRD increments, the access mod
 
 | Screen | Purpose | Users | Backend | Design | Device |
 | --- | --- | --- | --- | --- | --- |
-| Users list | Search, status, roles, branches | Admin | Inc 1 | ✏️ | D |
+| Users list | Search, status, roles, branches; resend invitation, reset password by email | Admin | Inc 1 | 🟢 (no design; follows the customer list) | D |
 | Invite user | Email, roles, branch scope | Admin | Inc 1 | ✏️ | D |
 | User detail | Roles and branch access (`expected_version`), sessions, suspend, reactivate, revoke sessions | Admin | Inc 1 | ✏️ | D |
 | Roles and permissions | Read-only matrix from `/roles` | Admin, Auditor | Inc 1 | ✏️ | D |

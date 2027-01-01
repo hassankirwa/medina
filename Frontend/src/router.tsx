@@ -224,6 +224,7 @@ const moduleRoute = createRoute({
     if (params.moduleId === "inventory") throw redirect({ to: "/inventory" });
     if (params.moduleId === "branch-transfers") throw redirect({ to: "/inventory/transfers" });
     if (params.moduleId === "settings") throw redirect({ to: "/settings" });
+    if (params.moduleId === "user-admin") throw redirect({ to: "/users" });
   },
   component: function ModuleRoute() {
     return <ModulePage moduleId={moduleRoute.useParams().moduleId} />;
@@ -1620,6 +1621,18 @@ const settingsHome = createRoute({
   },
 });
 
+const users = createRoute({
+  getParentRoute: () => app,
+  path: "/users",
+  component: function UsersRoute() {
+    return (
+      <Loading>
+        <UsersLazy.UsersPage />
+      </Loading>
+    );
+  },
+});
+
 const employeeImport = createRoute({
   getParentRoute: () => app,
   path: "/users/import",
@@ -2345,6 +2358,7 @@ const routeTree = root.addChildren([
     financeDocuments,
     settingsHome,
     settingsDocuments,
+    users,
     employeeImport,
     financeCreditControl,
     creditProfile,

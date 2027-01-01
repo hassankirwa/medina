@@ -858,6 +858,10 @@ fn api_v1() -> Router<AppState> {
         .route("/users/{user_id}/suspend", post(users::suspend))
         .route("/users/{user_id}/reactivate", post(users::reactivate))
         .route(
+            "/users/{user_id}/login-email",
+            post(users::send_login_email),
+        )
+        .route(
             "/users/{user_id}/revoke-sessions",
             post(users::revoke_sessions),
         )

@@ -65,20 +65,45 @@ pub fn app(pool: PgPool) -> Router {
 /// The app with another request timeout (the rehearsal uses the production default).
 /// Email is disabled.
 pub fn app_with_timeout(pool: PgPool, request_timeout: Duration) -> Router {
-    build(pool, request_timeout, Arc::new(DisabledMailer))
+    build(
+        PgDirectory::new(pool.clone()),
+        pool,
+        request_timeout,
+        Arc::new(DisabledMailer),
+    )
 }
 
 /// The app sending email through `mailer` (a [`CaptureMailer`] in tests).
 pub fn app_with_mailer(pool: PgPool, mailer: Arc<dyn Mailer>) -> Router {
-    build(pool, Duration::from_secs(10), mailer)
+    build(
+        PgDirectory::new(pool.clone()),
+        pool,
+        Duration::from_secs(10),
+        mailer,
+    )
 }
 
-fn build(pool: PgPool, request_timeout: Duration, mailer: Arc<dyn Mailer>) -> Router {
+/// The app where inviting someone also emails them, as with `KEYCLOAK_URL` set.
+pub fn app_with_login_emails(pool: PgPool) -> Router {
+    build(
+        PgDirectory::new(pool.clone()).with_login_emails(true),
+        pool,
+        Duration::from_secs(10),
+        Arc::new(DisabledMailer),
+    )
+}
+
+fn build(
+    directory: PgDirectory,
+    pool: PgPool,
+    request_timeout: Duration,
+    mailer: Arc<dyn Mailer>,
+) -> Router {
     router(
         AppState {
-            readiness: PgReadiness::new(pool.clone()),
+            readiness: PgReadiness::new(pool),
             verifier: verifier(),
-            directory: PgDirectory::new(pool),
+            directory,
             mailer,
         },
         request_timeout,

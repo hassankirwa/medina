@@ -288,6 +288,63 @@ impl SmtpTls {
     }
 }
 
+/// Medina's own Keycloak account, for invitation and password-reset emails. Only the worker
+/// needs it.
+#[derive(Clone)]
+pub struct KeycloakAdminConfig {
+    /// Where the worker reaches Keycloak, without the realm: `http://keycloak:8080`.
+    pub url: String,
+    pub realm: String,
+    pub client_id: String,
+    /// Secret: never printed.
+    pub client_secret: String,
+    /// The web app, where a person lands after choosing a password.
+    pub web_app_url: String,
+}
+
+impl std::fmt::Debug for KeycloakAdminConfig {
+    // Never print the secret.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("KeycloakAdminConfig")
+            .field("url", &self.url)
+            .field("realm", &self.realm)
+            .field("client_id", &self.client_id)
+            .field("client_secret", &"<redacted>")
+            .field("web_app_url", &self.web_app_url)
+            .finish()
+    }
+}
+
+impl KeycloakAdminConfig {
+    /// `None` (no login emails) when `KEYCLOAK_URL` is unset.
+    pub fn from_env(env: AppEnv) -> Result<Option<Self>, ConfigError> {
+        Self::from_lookup(&env_lookup, env)
+    }
+
+    pub fn from_lookup(get: Lookup<'_>, env: AppEnv) -> Result<Option<Self>, ConfigError> {
+        let Some(url) = get("KEYCLOAK_URL") else {
+            return Ok(None);
+        };
+        let or = |name: &str, default: &str| {
+            get(name).map_or_else(|| default.to_owned(), |v| v.trim().to_owned())
+        };
+        Ok(Some(Self {
+            url: http_url("KEYCLOAK_URL", &url, env)?,
+            realm: or("KEYCLOAK_REALM", "medina"),
+            client_id: or("KEYCLOAK_CLIENT_ID", "medina-user-admin"),
+            client_secret: required(get, "KEYCLOAK_CLIENT_SECRET")?,
+            // With a trailing slash: Keycloak accepts `https://host/*`.
+            web_app_url: http_url("WEB_APP_URL", &required(get, "WEB_APP_URL")?, env)? + "/",
+        }))
+    }
+}
+
+/// Whether the API offers login emails. It never needs the account itself, so its secret can
+/// stay with the worker.
+pub fn login_emails_enabled() -> bool {
+    env_lookup("KEYCLOAK_URL").is_some()
+}
+
 /// The SMTP server Medina sends email through (plan purchase-order-documents C.1).
 #[derive(Clone)]
 pub struct SmtpConfig {
@@ -506,6 +563,37 @@ mod tests {
     fn email_is_disabled_without_a_host() {
         let cfg = MailConfig::from_lookup(&lookup(&[]), AppEnv::Production).unwrap();
         assert!(cfg.smtp.is_none());
+    }
+
+    #[test]
+    fn login_emails_are_off_until_keycloak_is_named_and_then_need_the_rest() {
+        let parse = |vars: &[(&'static str, &'static str)], env| {
+            KeycloakAdminConfig::from_lookup(&lookup(vars), env)
+        };
+        assert!(parse(&[], AppEnv::Production).unwrap().is_none());
+        let url = ("KEYCLOAK_URL", "http://keycloak:8080/");
+        let secret = ("KEYCLOAK_CLIENT_SECRET", "synthetic-secret");
+        let web = ("WEB_APP_URL", "http://localhost:5173");
+        let err = parse(&[url, web], AppEnv::Development).unwrap_err();
+        assert!(matches!(
+            err,
+            ConfigError::Missing("KEYCLOAK_CLIENT_SECRET")
+        ));
+        let err = parse(&[url, secret], AppEnv::Development).unwrap_err();
+        assert!(matches!(err, ConfigError::Missing("WEB_APP_URL")));
+        assert!(parse(&[url, secret, web], AppEnv::Production).is_err());
+        let cfg = parse(&[url, secret, web], AppEnv::Development)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            (
+                cfg.url.as_str(),
+                cfg.realm.as_str(),
+                cfg.web_app_url.as_str()
+            ),
+            ("http://keycloak:8080", "medina", "http://localhost:5173/")
+        );
+        assert!(!format!("{cfg:?}").contains("synthetic-secret"));
     }
 
     #[test]

@@ -3,7 +3,7 @@
 //! file uses approved mappings only.
 
 import clsx from "clsx";
-import { CheckCheck, CheckCircle2, ListPlus, Plus } from "lucide-react";
+import { CheckCheck, CheckCircle2, Plus } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { ErrorNotice } from "../../components/ErrorNotice";
 import { fieldErrors } from "../../components/fieldErrors";
@@ -17,13 +17,11 @@ import {
   useApproveMappings,
   useFormMappings,
   useProposeMapping,
-  useProposeMappings,
   useReviewMapping,
   type FormMapping,
 } from "./importApi";
 import { formatDateTime, humanize } from "./labels";
 import { Loading, NoAccess, ProductsShell } from "./ProductsShell";
-import { missingTemplateForms } from "./templateForms";
 
 const OUTCOMES = [
   { value: "medicine", label: "Medicine (choose form, route, release)" },
@@ -45,10 +43,10 @@ export function MappingsPage({ wording }: { wording?: string }) {
             <h1 className="text-3xl font-extrabold tracking-tight">Dosage-form mappings</h1>
             <p className="mt-1">
               Say what a file&apos;s dosage-form wording means, once. One person proposes; a second
-              approves; then “Read again” on a run uses it.
+              approves; then “Read again” on a run uses it. The product template&apos;s own forms
+              are built in and need no mapping.
             </p>
           </div>
-          {access.importStage && <TemplateForms />}
           {access.importStage && <ProposeForm key={wording} wording={wording ?? ""} />}
           <MappingList />
         </div>
@@ -56,49 +54,6 @@ export function MappingsPage({ wording }: { wording?: string }) {
         <NoAccess what="catalogue import" />
       )}
     </ProductsShell>
-  );
-}
-
-/** The product template's own form list, proposed in one go. */
-function TemplateForms() {
-  const mappings = useFormMappings();
-  const propose = useProposeMappings();
-  const missing = missingTemplateForms(mappings.data ?? []);
-  if (!mappings.data || (missing.length === 0 && !propose.isSuccess)) return null;
-  return (
-    <section aria-labelledby="template-forms" className="glass px-5 py-6 sm:px-8">
-      <h2 id="template-forms" className="text-xl font-bold">
-        Forms in the product template
-      </h2>
-      {missing.length === 0 ? (
-        <p role="status" className="mt-2 flex items-center gap-2 text-success">
-          <CheckCircle2 aria-hidden className="size-5" /> All proposed. Someone else approves them
-          below.
-        </p>
-      ) : (
-        <div className="mt-2 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <p className="text-sm">
-            {missing.length} of the template&apos;s forms {missing.length === 1 ? "has" : "have"} no
-            mapping yet. Propose them together; vague ones such as “Powder” are proposed as needing
-            a person.
-          </p>
-          <button
-            type="button"
-            className="btn btn-primary shrink-0"
-            disabled={propose.isPending}
-            onClick={() => propose.mutate(missing)}
-          >
-            {propose.isPending ? (
-              <Spinner className="size-5" />
-            ) : (
-              <ListPlus aria-hidden className="size-5" />
-            )}
-            Propose {missing.length === 1 ? "it" : `all ${missing.length}`}
-          </button>
-        </div>
-      )}
-      {propose.error && <ErrorNotice error={propose.error} className="mt-4" />}
-    </section>
   );
 }
 

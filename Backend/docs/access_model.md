@@ -273,5 +273,6 @@ No new permission.
 - **At least one user administrator.** A change that would leave the organization without an active, linked member holding `identity.user.manage` is refused (`409 INVALID_STATE`). Concurrent changes are serialized per organization.
 - **Hidden scope.** Branches outside your scope, and every record of another organization, return `404`, as if they did not exist. Branches in your organization that you can see but not act on return `403`.
 - **Database-enforced isolation.** Branch grants, locations and working branches use composite `(organization_id, id)` foreign keys, so a cross-organization reference is impossible even through direct SQL.
+- **Passwords stay in Keycloak.** An administrator can have a set-password link emailed to a member (`identity.user.manage`), but it goes only to that member's own address and is never shown. Medina's Keycloak account can manage the realm's users and nothing else, and its secret is given to the worker only.
 - **Audited.** Every invitation, access change, suspension, session revocation, branch/location change and account link writes an append-only audit event recording the actor, Keycloak session, request ID and before/after values.
 

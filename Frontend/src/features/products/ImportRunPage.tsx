@@ -10,6 +10,7 @@ import { ErrorNotice } from "../../components/ErrorNotice";
 import { Spinner } from "../../components/Spinner";
 import { useIdempotencyKey } from "../../lib/idempotency";
 import type { CatalogueRecord } from "./api";
+import { useCurrentMe } from "../me/MeContext";
 import { useCatalogueAccess } from "./access";
 import {
   useBatchStep,
@@ -24,6 +25,13 @@ import {
 import { KIND_LABEL, recordCounts, RUN_STATUS_LABEL, STEP_LABEL } from "./importLabels";
 import { collectionOf, formatDateTime, formatQty, humanize, reasonLabel } from "./labels";
 import { Facts, Loading, NoAccess, ProductsShell } from "./ProductsShell";
+
+const TEMPLATE_RUNNING: Record<ImportStep["step"], string> = {
+  draft: "Creating the products.",
+  submit: "Sending the products for approval.",
+  approve: "Approving the products.",
+  link: "Linking the suppliers.",
+};
 
 /** Whether a step has run to any effect: a review that left every record out, such as the
  *  drafter trying to approve their own, has not. */
@@ -77,14 +85,21 @@ function RunView({
 }) {
   const steps = useImportSteps(run.id);
   const done = (kind: ImportStep["step"]) => stepDone(steps.data ?? [], kind);
-  const stages = [
-    { label: "Uploaded", done: true },
-    { label: "Read", done: run.status !== "staged" },
-    { label: "Drafted", done: run.status === "drafted" },
-    { label: "Submitted", done: done("submit") },
-    { label: "Approved", done: done("approve") },
-    ...(run.kind === "product_template" ? [{ label: "Suppliers linked", done: done("link") }] : []),
-  ];
+  const stages =
+    run.kind === "product_template"
+      ? [
+          { label: "Uploaded", done: run.status !== "staged" },
+          { label: "Created", done: run.status === "drafted" },
+          { label: "Approved", done: done("approve") },
+          { label: "Suppliers linked", done: done("link") },
+        ]
+      : [
+          { label: "Uploaded", done: true },
+          { label: "Read", done: run.status !== "staged" },
+          { label: "Drafted", done: run.status === "drafted" },
+          { label: "Submitted", done: done("submit") },
+          { label: "Approved", done: done("approve") },
+        ];
   return (
     <div className="mx-auto max-w-6xl space-y-6">
       {existing && (
@@ -136,7 +151,11 @@ function RunView({
         </div>
       </section>
 
-      <NextStep run={run} steps={steps.data ?? []} />
+      {run.kind === "product_template" ? (
+        <TemplateNextStep run={run} steps={steps.data ?? []} ready={steps.isSuccess} />
+      ) : (
+        <NextStep run={run} steps={steps.data ?? []} />
+      )}
 
       {run.parse_summary && <ParseSummary run={run} />}
       {run.draft_summary && <DraftSummary summary={run.draft_summary} />}
@@ -157,7 +176,7 @@ function NextStep({ run, steps }: { run: ImportRun; steps: ImportStep[] }) {
   const ran = (kind: ImportStep["step"]) => stepDone(steps, kind);
   const error = parse.error ?? draft.error ?? batch.error;
 
-  const runBatch = (step: ImportStep["step"] & ("submit" | "approve" | "link")) =>
+  const runBatch = (step: ImportStep["step"] & ("submit" | "approve")) =>
     batch.mutate({ step, key: idem.key() }, { onSettled: () => idem.renew() });
 
   let body: React.ReactNode;
@@ -199,18 +218,12 @@ function NextStep({ run, steps }: { run: ImportRun; steps: ImportStep[] }) {
       </>
     );
   } else {
-    const linking = run.kind === "product_template" && ran("approve");
-    const mayLink = linking && access.importStage && access.supplierManage;
     body = (
       <>
         <p className="font-semibold text-ink">
           {!ran("submit")
             ? "Next: submit the drafts for review."
-            : linking
-              ? ran("link")
-                ? "Suppliers were linked. Link again after adding a missing supplier or approving more items."
-                : "Next: link the approved items to their main suppliers. Load the supplier list first."
-              : "Next: a second person approves the drafts. Records the drafter can't approve are left for someone else."}
+            : "Next: a second person approves the drafts. Records the drafter can't approve are left for someone else."}
         </p>
         <div className="flex flex-col gap-2 sm:flex-row">
           {access.draft && (
@@ -226,21 +239,11 @@ function NextStep({ run, steps }: { run: ImportRun; steps: ImportStep[] }) {
           {access.approve && ran("submit") && (
             <button
               type="button"
-              className={mayLink ? "btn btn-outline" : "btn btn-primary"}
+              className="btn btn-primary"
               disabled={batch.isPending}
               onClick={() => runBatch("approve")}
             >
               Approve drafts
-            </button>
-          )}
-          {mayLink && (
-            <button
-              type="button"
-              className="btn btn-primary"
-              disabled={batch.isPending}
-              onClick={() => runBatch("link")}
-            >
-              {ran("link") ? "Link again" : "Link suppliers"}
             </button>
           )}
         </div>
@@ -274,6 +277,164 @@ function NextStep({ run, steps }: { run: ImportRun; steps: ImportStep[] }) {
           </button>
         </div>
       </Dialog>
+    </section>
+  );
+}
+
+/** A template goes on by itself after each press: creating also sends the products for
+ *  approval, and approving also links the suppliers. The single steps are offered only when
+ *  that did not happen. */
+function TemplateNextStep({
+  run,
+  steps,
+  ready,
+}: {
+  run: ImportRun;
+  steps: ImportStep[];
+  ready: boolean;
+}) {
+  const access = useCatalogueAccess();
+  const me = useCurrentMe();
+  const parse = useParseRun(run);
+  const draft = useDraftRun(run);
+  const batch = useBatchStep(run.id);
+  const idem = useIdempotencyKey();
+  const error = parse.error ?? draft.error ?? batch.error;
+  const queued = steps.find((s) => s.status === "queued");
+  const busy = parse.isPending || draft.isPending || batch.isPending;
+  const runBatch = (step: "submit" | "approve" | "link") =>
+    batch.mutate({ step, key: idem.key() }, { onSettled: () => idem.renew() });
+
+  const found = run.parse_summary?.candidates ?? 0;
+  const toFix = run.parse_summary?.in_review ?? 0;
+  const unmapped = (run.parse_summary?.unmapped_forms.length ?? 0) > 0;
+  const made = Object.keys(run.draft_summary?.created ?? {}).length > 0;
+  const submitted = stepDone(steps, "submit");
+  const approved = stepDone(steps, "approve");
+  const leftOut = steps.find((s) => s.step === "approve" && s.batch)?.batch?.left_out.length ?? 0;
+  const linked = stepDone(steps, "link");
+  // Whoever created the products never approves them.
+  const mine = steps.some((s) => s.step === "draft" && s.requested_by === me.user_id);
+  const count = (n: number) => `${formatQty(n)} ${n === 1 ? "product" : "products"}`;
+
+  let text: string;
+  let buttons: React.ReactNode = null;
+  if (queued) {
+    text = `${TEMPLATE_RUNNING[queued.step]} This page updates when it's done.`;
+  } else if (run.status === "staged") {
+    text = "The rows were not checked yet.";
+    buttons = access.importStage && (
+      <button
+        type="button"
+        className="btn btn-primary"
+        disabled={busy}
+        onClick={() => parse.mutate()}
+      >
+        Check the rows
+      </button>
+    );
+  } else if (run.status === "parsed") {
+    text =
+      found === 0
+        ? "No row is ready. Fix the rows below in your file and upload it again."
+        : toFix === 0
+          ? "Every row is ready."
+          : `${formatQty(found)} ready. ${formatQty(toFix)} not: fix them in your file and upload it again, now or later. Nothing is created twice.`;
+    buttons = (
+      <>
+        {access.importStage && unmapped && (
+          <button
+            type="button"
+            className="btn btn-outline"
+            disabled={busy}
+            onClick={() => parse.mutate()}
+          >
+            Check again
+          </button>
+        )}
+        {access.importStage && access.draft && found > 0 && (
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={busy}
+            onClick={() => draft.mutate()}
+          >
+            {draft.isPending && <Spinner className="size-5" />} Create {count(found)}
+          </button>
+        )}
+      </>
+    );
+  } else if (!ready) {
+    text = "Loading…";
+  } else if (made && !submitted) {
+    text = "The products were created but not sent for approval.";
+    buttons = access.importStage && access.draft && (
+      <button
+        type="button"
+        className="btn btn-primary"
+        disabled={busy}
+        onClick={() => runBatch("submit")}
+      >
+        Send for approval
+      </button>
+    );
+  } else {
+    const mayApprove = access.approve && access.importApprove && !mine;
+    const waiting = made && (!approved || leftOut > 0);
+    const mayLink = (approved || !made) && access.importStage && access.supplierManage;
+    text = !made
+      ? "Every ready row was in Medina already. Nothing new to approve."
+      : !approved
+        ? mayApprove
+          ? "Check the rows below, then approve. Their suppliers are linked at the same time."
+          : "Waiting for a second person to approve. You can't approve products you created."
+        : leftOut > 0
+          ? "Approved, but for the records left out below."
+          : linked
+            ? "Done. The products are approved and linked to their suppliers."
+            : "Approved. Someone who manages suppliers links them next.";
+    if (made && !approved && !mayApprove && !mine) text = "Waiting for a second person to approve.";
+    buttons = (
+      <>
+        {mayLink && (
+          <button
+            type="button"
+            className={waiting && mayApprove ? "btn btn-outline" : "btn btn-primary"}
+            disabled={busy}
+            onClick={() => runBatch("link")}
+          >
+            {linked ? "Link suppliers again" : "Link suppliers"}
+          </button>
+        )}
+        {waiting && mayApprove && (
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={busy}
+            onClick={() => runBatch("approve")}
+          >
+            {approved ? "Approve the rest" : "Approve"}
+          </button>
+        )}
+      </>
+    );
+  }
+
+  return (
+    <section aria-label="Next step" className="glass px-5 py-5 sm:px-8">
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+        <p
+          role={queued ? "status" : undefined}
+          className="flex items-center gap-2 font-semibold text-ink"
+        >
+          {queued && (
+            <Loader2 aria-hidden className="size-5 shrink-0 animate-spin text-brand-600" />
+          )}
+          {text}
+        </p>
+        {buttons && <div className="flex shrink-0 flex-col gap-2 sm:flex-row">{buttons}</div>}
+      </div>
+      {error && <ErrorNotice error={error} className="mt-4" />}
     </section>
   );
 }

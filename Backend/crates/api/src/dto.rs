@@ -43,6 +43,7 @@ pub mod vat_relief;
 pub mod write_offs;
 
 use medina_application::identity::{BranchAccess, Workspace};
+use medina_application::ports::login_emails::{LoginEmail, LoginEmailPurpose, LoginEmailStatus};
 use medina_application::ports::store::{
     AuditEvent, Branch, Location, Member, MembershipStatus, Organization, Role, UserStatus,
 };
@@ -300,6 +301,56 @@ pub struct MemberDto {
     pub version: i32,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
+    /// The newest invitation or password-reset email; null when none was asked for.
+    pub login_email: Option<LoginEmailDto>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum LoginEmailPurposeDto {
+    Invitation,
+    PasswordReset,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum LoginEmailStatusDto {
+    /// Waiting to go out, or being retried.
+    Pending,
+    Sent,
+    Failed,
+}
+
+/// An email with a link to choose a password. The link itself is never kept or returned.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct LoginEmailDto {
+    pub purpose: LoginEmailPurposeDto,
+    pub status: LoginEmailStatusDto,
+    /// Why it failed.
+    pub error: Option<String>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub requested_at: OffsetDateTime,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub finished_at: Option<OffsetDateTime>,
+}
+
+impl From<LoginEmail> for LoginEmailDto {
+    fn from(e: LoginEmail) -> Self {
+        Self {
+            purpose: match e.purpose {
+                LoginEmailPurpose::Invitation => LoginEmailPurposeDto::Invitation,
+                LoginEmailPurpose::PasswordReset => LoginEmailPurposeDto::PasswordReset,
+            },
+            status: match e.status {
+                LoginEmailStatus::Pending => LoginEmailStatusDto::Pending,
+                LoginEmailStatus::Sent => LoginEmailStatusDto::Sent,
+                LoginEmailStatus::Failed => LoginEmailStatusDto::Failed,
+            },
+            error: e.error,
+            requested_at: e.requested_at,
+            finished_at: e.finished_at,
+        }
+    }
 }
 
 impl From<Member> for MemberDto {
@@ -323,6 +374,7 @@ impl From<Member> for MemberDto {
             branch_ids: m.branch_ids.into_iter().map(|b| b.as_uuid()).collect(),
             version: m.version,
             created_at: m.created_at,
+            login_email: m.login_email.map(Into::into),
         }
     }
 }
@@ -330,6 +382,8 @@ impl From<Member> for MemberDto {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct MemberPage {
     pub items: Vec<MemberDto>,
+    /// Whether Medina can email invitations and password resets here.
+    pub login_emails_enabled: bool,
     /// Pass as `after` to fetch the next page; null on the last page.
     pub next_cursor: Option<Uuid>,
 }

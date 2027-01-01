@@ -7,8 +7,12 @@ use anyhow::Context;
 use medina_application::credit_rules::{self, CreditRulesHandler};
 use medina_application::imports::ImportStepHandler;
 use medina_application::jobs::{JobRunner, RunnerConfig, TickOutcome};
+use medina_application::login_emails::LoginEmailHandler;
 use medina_application::reservations::ReservationExpiryHandler;
-use medina_infrastructure::config::{DatabaseConfig, LogConfig, WorkerConfig};
+use medina_infrastructure::config::{
+    AppEnv, DatabaseConfig, KeycloakAdminConfig, LogConfig, WorkerConfig,
+};
+use medina_infrastructure::keycloak::KeycloakAdmin;
 use medina_infrastructure::postgres::{self, PgDirectory, jobs::PgJobQueue};
 use medina_infrastructure::{observability, shutdown};
 use tokio::sync::watch;
@@ -19,6 +23,15 @@ async fn main() -> anyhow::Result<()> {
     observability::init_tracing(LogConfig::from_env()?);
     let db = DatabaseConfig::from_env()?;
     let cfg = WorkerConfig::from_env()?;
+    let keycloak = KeycloakAdminConfig::from_env(AppEnv::from_env()?)?;
+    match &keycloak {
+        Some(k) => tracing::info!(url = %k.url, realm = %k.realm, "login emails via Keycloak"),
+        None => tracing::info!("login emails disabled: KEYCLOAK_URL is not set"),
+    }
+    let keycloak = keycloak
+        .map(KeycloakAdmin::new)
+        .transpose()
+        .context("cannot build the Keycloak client")?;
 
     let pool = postgres::connect(&db)
         .await
@@ -43,7 +56,12 @@ async fn main() -> anyhow::Result<()> {
     )))
     // The finance credit rules: daily at 06:00 Nairobi and after payments, credit notes and
     // write-offs (plan `finance` phase 8.3).
-    .register(CreditRulesHandler::new(PgDirectory::new(pool.clone())));
+    .register(CreditRulesHandler::new(PgDirectory::new(pool.clone())))
+    // Invitation and password-reset emails, sent by Keycloak.
+    .register(LoginEmailHandler::new(
+        PgDirectory::new(pool.clone()),
+        keycloak,
+    ));
     // Today's daily run for every organization; each run queues the next day's (once per day).
     if let Err(error) = credit_rules::schedule_today(&PgDirectory::new(pool.clone())).await {
         tracing::error!(%error, "cannot schedule today's credit rules");

@@ -13473,7 +13473,7 @@
         "tags": [
           "imports"
         ],
-        "summary": "Stage a file: every row kept as read, nothing parsed yet. Requires `imports.stage`. The\nbody is the file itself, with a header row and up to 50,000 rows. The product template\nmay be Excel or CSV, as `file_name` says (up to 10 MiB); the other lists are UTF-8 CSV\n(up to 20 MiB). The same file again returns the run it made the first time (200) and\nwrites nothing.",
+        "summary": "Stage a file: every row kept as read. Requires `imports.stage`. The\nbody is the file itself, with a header row and up to 50,000 rows. The product template\nmay be Excel or CSV, as `file_name` says (up to 10 MiB); the other lists are UTF-8 CSV\n(up to 20 MiB). The product template is also read at once, so its run is `parsed` with\nits `parse_summary`. The same file again returns the run it made the first time (200) and\nwrites nothing.",
         "operationId": "stage",
         "parameters": [
           {
@@ -13813,13 +13813,13 @@
         "tags": [
           "imports"
         ],
-        "summary": "The product template as CSV: its columns and an example row, which an import refuses.\nRequires `imports.stage`.",
+        "summary": "The product template (Excel): dropdowns, instructions and example rows, which an import refuses.\nRequires `imports.stage`.",
         "operationId": "product_import_template",
         "responses": {
           "200": {
-            "description": "The template (.csv)",
+            "description": "The template (.xlsx)",
             "content": {
-              "text/csv": {
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
                 "schema": {
                   "type": "array",
                   "items": {
@@ -13907,7 +13907,7 @@
         "tags": [
           "imports"
         ],
-        "summary": "Ask for catalogue drafts from a parsed run's clean rows, linking records the catalogue\nalready has. Requires `imports.stage` and `catalogue.draft`; the drafts are the caller's.\nDone once per run. Answers `202` with the queued step: the worker drafts, as the caller,\nand the step's `draft_summary` has the counts once `done`. When the step runs it checks\nthe version again: a run changed meanwhile fails the step with `VERSION_CONFLICT`.",
+        "summary": "Ask for catalogue drafts from a parsed run's clean rows, linking records the catalogue\nalready has. Requires `imports.stage` and `catalogue.draft`; the drafts are the caller's.\nDone once per run. Answers `202` with the queued step: the worker drafts, as the caller,\nand the step's `draft_summary` has the counts once `done`. When the step runs it checks\nthe version again: a run changed meanwhile fails the step with `VERSION_CONFLICT`. A\nproduct template's drafts are then submitted for review by themselves, as a `submit`\nstep.",
         "operationId": "draft",
         "parameters": [
           {
@@ -13981,7 +13981,7 @@
         "tags": [
           "imports"
         ],
-        "summary": "Parse a staged or parsed run with the dosage-form mappings approved now. Requires\n`imports.stage`. A run can be parsed again until drafts are made from it.",
+        "summary": "Parse a staged or parsed run with the dosage-form mappings approved now; a product\ntemplate's own forms need none. Requires `imports.stage`. A run can be parsed again until drafts are made from it.",
         "operationId": "parse",
         "parameters": [
           {
@@ -14298,7 +14298,7 @@
           "imports"
         ],
         "summary": "Ask to submit or approve every record a drafted run created, parents first, each\nthrough the catalogue's own review. Requires an `Idempotency-Key`; the same key returns\nthe same step, as it is now. Answers `202` with the queued step; once `done`, its\n`batch` says what was reviewed. A record refused for itself alone (an open duplicate\nflag, a parent not approved, its own maker approving, the wrong status) is left as it\nwas and listed in `left_out`; settle it and ask for the step again. Records already\npast the step are counted in `already`.",
-        "description": "`link` (product template only) adds each approved stock item to the supplier its row\nnames, preferred unless another supplier is; its result is in `link_summary`, with the\nrows it could not link in `not_linked`. It may be asked for again: links already there\nare left alone.",
+        "description": "`link` (product template only) adds each approved stock item to the supplier its row\nnames, preferred unless another supplier is; its result is in `link_summary`, with the\nrows it could not link in `not_linked`. It may be asked for again: links already there\nare left alone. It follows an approval by itself when whoever made the drafts, or else\nthe approver, may link suppliers.",
         "operationId": "batch",
         "parameters": [
           {
@@ -24913,7 +24913,7 @@
         "tags": [
           "users"
         ],
-        "summary": "Invite a user by email with roles and branch scope. They gain access at their first\nKeycloak sign-in with that verified email. Requires `identity.user.manage`.",
+        "summary": "Invite a user by email with roles and branch scope. They gain access at their first\nKeycloak sign-in with that verified email. Where login emails are set up, they are emailed a\nlink to choose a password. Requires `identity.user.manage`.",
         "operationId": "invite",
         "parameters": [
           {
@@ -25102,6 +25102,78 @@
             }
           },
           "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/users/{user_id}/login-email": {
+      "post": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Email a member a link to choose their own password: the invitation again if they have not\nsigned in yet, otherwise a password reset. Sent in the background; `login_email` on the\nmember says how it went. Requires `identity.user.manage`.",
+        "operationId": "send_login_email",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "INVALID_STATE (suspended, disabled, or an email is already on its way) or LOGIN_EMAIL_NOT_SET_UP",
             "content": {
               "application/json": {
                 "schema": {
@@ -37954,6 +38026,56 @@
           "dispatch"
         ]
       },
+      "LoginEmailDto": {
+        "type": "object",
+        "description": "An email with a link to choose a password. The link itself is never kept or returned.",
+        "required": [
+          "purpose",
+          "status",
+          "requested_at"
+        ],
+        "properties": {
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it failed."
+          },
+          "finished_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "purpose": {
+            "$ref": "#/components/schemas/LoginEmailPurposeDto"
+          },
+          "requested_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "$ref": "#/components/schemas/LoginEmailStatusDto"
+          }
+        }
+      },
+      "LoginEmailPurposeDto": {
+        "type": "string",
+        "enum": [
+          "invitation",
+          "password_reset"
+        ]
+      },
+      "LoginEmailStatusDto": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "sent",
+          "failed"
+        ]
+      },
       "ManualAdjustmentDto": {
         "type": "object",
         "required": [
@@ -38528,6 +38650,17 @@
             "type": "boolean",
             "description": "Has signed in through Keycloak at least once."
           },
+          "login_email": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LoginEmailDto",
+                "description": "The newest invitation or password-reset email; null when none was asked for."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "membership_status": {
             "$ref": "#/components/schemas/MembershipStatusDto"
           },
@@ -38554,7 +38687,8 @@
       "MemberPage": {
         "type": "object",
         "required": [
-          "items"
+          "items",
+          "login_emails_enabled"
         ],
         "properties": {
           "items": {
@@ -38562,6 +38696,10 @@
             "items": {
               "$ref": "#/components/schemas/MemberDto"
             }
+          },
+          "login_emails_enabled": {
+            "type": "boolean",
+            "description": "Whether Medina can email invitations and password resets here."
           },
           "next_cursor": {
             "type": [

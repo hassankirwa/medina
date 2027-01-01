@@ -1,6 +1,7 @@
 //! Reading one row of the product template the client fills in: brand name, generic name,
 //! strength and form, how the item is packed, who makes it and who sells it to Medina.
-//! Pure functions: the caller supplies the approved dosage-form mappings.
+//! Pure functions: the caller supplies what each dosage form means (`template_forms` has
+//! the template's own).
 //!
 //! The same rule as the product list (`list_import`): a row is read completely or it goes to
 //! review with its reasons. A strength, pack or unit that could mean two things is never
@@ -10,7 +11,7 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
-use super::classification::ReleaseType;
+use super::classification::{DosageForm, ReleaseType, Route};
 use super::list_import::{
     Candidate, CandidateIngredient, MappedForm, Parsed, Reasons, ReviewReason, fits_name,
     form_wording_key, ingredient_names, is_blank, names_a_release, simple_unit,
@@ -37,6 +38,8 @@ pub struct ItemColumns {
     pub piece: usize,
     pub manufacturer: Option<usize>,
     pub supplier: Option<usize>,
+    /// Files filled in before the template had it do not.
+    pub cold_chain: Option<usize>,
 }
 
 impl ItemColumns {
@@ -70,6 +73,7 @@ impl ItemColumns {
             piece: need("one piece is a", &["one piece is"]),
             manufacturer: at(&["manufacturer"]),
             supplier: at(&["main supplier", "supplier"]),
+            cold_chain: at(&["cold chain"]),
         };
         if missing.is_empty() {
             Ok(found)
@@ -77,6 +81,75 @@ impl ItemColumns {
             Err(missing)
         }
     }
+}
+
+/// What each form in the template's own list means, so a file can be read without anyone
+/// mapping them first. An approved mapping for the same wording is used instead. Wordings
+/// that name no single form or route always need a person.
+pub fn template_forms() -> impl Iterator<Item = (&'static str, MappedForm)> {
+    use DosageForm as F;
+    use ReleaseType::{Extended, Immediate, NotApplicable};
+    let medicine = |dosage_form, route, release_type| MappedForm::Medicine {
+        dosage_form,
+        route,
+        release_type,
+    };
+    [
+        ("Tablet", medicine(F::Tablet, Route::Oral, Immediate)),
+        (
+            "Tablet (slow release)",
+            medicine(F::Tablet, Route::Oral, Extended),
+        ),
+        ("Capsule", medicine(F::Capsule, Route::Oral, Immediate)),
+        ("Syrup", medicine(F::Syrup, Route::Oral, NotApplicable)),
+        (
+            "Suspension",
+            medicine(F::Suspension, Route::Oral, NotApplicable),
+        ),
+        ("Oral drops", medicine(F::Drops, Route::Oral, NotApplicable)),
+        (
+            "Eye drops",
+            medicine(F::Drops, Route::Ophthalmic, NotApplicable),
+        ),
+        ("Ear drops", medicine(F::Drops, Route::Otic, NotApplicable)),
+        (
+            "Injection into a vein (IV)",
+            medicine(F::Injection, Route::Intravenous, NotApplicable),
+        ),
+        (
+            "Injection into a muscle (IM)",
+            medicine(F::Injection, Route::Intramuscular, NotApplicable),
+        ),
+        (
+            "Injection under the skin (SC)",
+            medicine(F::Injection, Route::Subcutaneous, NotApplicable),
+        ),
+        ("Cream", medicine(F::Cream, Route::Topical, NotApplicable)),
+        (
+            "Ointment",
+            medicine(F::Ointment, Route::Topical, NotApplicable),
+        ),
+        ("Gel", medicine(F::Gel, Route::Topical, NotApplicable)),
+        ("Lotion", medicine(F::Lotion, Route::Topical, NotApplicable)),
+        (
+            "Inhaler",
+            medicine(F::Inhaler, Route::Inhalation, NotApplicable),
+        ),
+        (
+            "Suppository",
+            medicine(F::Suppository, Route::Rectal, NotApplicable),
+        ),
+        (
+            "Pessary",
+            medicine(F::Pessary, Route::Vaginal, NotApplicable),
+        ),
+        ("Not a medicine", MappedForm::Other),
+        ("Nasal drops or spray", MappedForm::Review),
+        ("Injection (more than one way)", MappedForm::Review),
+        ("Powder", MappedForm::Review),
+        ("Other", MappedForm::Review),
+    ]
+    .into_iter()
 }
 
 /// How an item is packed: sold and bought by the `sale_unit`, which holds `pieces` of the
@@ -178,6 +251,9 @@ pub struct ItemCandidate {
     /// A medicine, a device or other goods.
     pub product: Candidate,
     pub pack: ItemPack,
+    /// Kept cold; blank means it is not said, which reads as no.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cold_chain: bool,
 }
 
 impl ItemCandidate {
@@ -284,6 +360,18 @@ fn read_row(
     if pack.is_none() {
         reasons.add(ReviewReason::PackUnreadable);
     }
+    let cold_chain = match columns
+        .cold_chain
+        .map(|i| normalize_name(cell(i)))
+        .as_deref()
+    {
+        Some("yes") => true,
+        None | Some("" | "no") => false,
+        Some(_) => {
+            reasons.add(ReviewReason::ColdChainUnreadable);
+            false
+        }
+    };
     match (code, product, pack) {
         (Some(code), Some((product, brand)), Some(pack)) if reasons.is_empty() => {
             Parsed::Candidate(Candidate::Item(Box::new(ItemCandidate {
@@ -293,6 +381,7 @@ fn read_row(
                 supplier,
                 product,
                 pack,
+                cold_chain,
             })))
         }
         _ => Parsed::Review(reasons.into_vec()),
@@ -532,7 +621,6 @@ fn strengths_of(cell: &str, count: usize) -> Result<Vec<Strength>, ReviewReason>
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::catalogue::classification::{DosageForm, Route};
 
     /// The template's own headers, line breaks included.
     fn header() -> Vec<String> {
@@ -730,6 +818,41 @@ mod tests {
         ] {
             assert_eq!(keys(cell, count), Err(reason), "{cell} for {count}");
         }
+    }
+
+    #[test]
+    fn cold_chain_is_yes_no_or_not_said() {
+        let mut header = header();
+        header.push("Cold chain\n(keep in the fridge?)".into());
+        let columns = ItemColumns::find(&header).expect("columns");
+        let read = |answer: &str| {
+            let mut cells: Vec<String> = SYNTHOL.map(String::from).to_vec();
+            // The price and VAT columns, which are not read.
+            cells.splice(8..8, [String::new(), String::new()]);
+            cells.push(answer.into());
+            parse_item_rows(&columns, [cells.as_slice()].into_iter(), &forms()).remove(0)
+        };
+        for (answer, cold) in [("Yes", true), (" YES ", true), ("No", false), ("", false)] {
+            match read(answer) {
+                Parsed::Candidate(Candidate::Item(item)) => {
+                    assert_eq!(item.cold_chain, cold, "{answer}");
+                }
+                other => panic!("{answer}: {other:?}"),
+            }
+        }
+        assert_eq!(
+            read("Maybe"),
+            Parsed::Review(vec![ReviewReason::ColdChainUnreadable])
+        );
+        assert!(!item(SYNTHOL).cold_chain, "a file without the column");
+    }
+
+    #[test]
+    fn the_templates_forms_each_have_one_meaning() {
+        let keys: std::collections::HashSet<String> =
+            template_forms().map(|(w, _)| form_wording_key(w)).collect();
+        assert_eq!(keys.len(), template_forms().count());
+        assert!(keys.iter().all(|k| !k.is_empty()));
     }
 
     #[test]

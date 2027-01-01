@@ -27,6 +27,7 @@ pub mod inventory;
 pub mod invoicing;
 pub mod jobs;
 pub mod list_file;
+pub mod login_emails;
 pub mod month_end;
 pub mod names;
 pub mod opening_invoices;

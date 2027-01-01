@@ -71,6 +71,20 @@ A membership's roles, and its explicit branch grants. Both carry `organization_i
 ### permissions / roles / role_permissions
 Seeded by migration. `permissions.scope` is `organization` or `branch`. See [access_model.md](access_model.md).
 
+### login_emails
+Migration `20270101000001_login_emails.sql`. One row per invitation or password-reset email asked for. Keycloak writes and sends the email; neither the link nor a password is ever stored in Medina.
+
+| Column | Type | Meaning |
+| --- | --- | --- |
+| organization_id, user_id | uuid | The member it is for (composite FK to `memberships`) |
+| purpose | text | `invitation` (not signed in yet; also creates the login if there is none) or `password_reset` |
+| status | text | `pending` until the worker ends it once, then `sent` or `failed`. At most one `pending` per member |
+| error | text, nullable | Why it failed, in words for an administrator; only when `failed` |
+| requested_by | uuid, nullable | Who invited the person or pressed the button |
+| requested_at, finished_at | timestamptz | `finished_at` only once ended |
+
+Queued in the same transaction as the invitation (one at a time or from a file), or by `POST /users/{id}/login-email` (`identity.user.manage`, idempotency scope `users.login_email`). Job kind `login_email`, five tries. Audit events on the user: `identity.login_email.requested`, and `.sent` or `.failed` by the service actor. Written by `postgres/login_emails.rs`. Nothing is queued where `KEYCLOAK_URL` is unset.
+
 ### revoked_sessions
 | Column | Type | Meaning |
 | --- | --- | --- |

@@ -18,7 +18,7 @@ x-backend: &backend
   build:
     context: Backend
     dockerfile: deploy/dev.Dockerfile
-  environment:
+  environment: &backend-env
     APP_ENV: development
     DATABASE_URL: postgres://medina:medina_dev_only@postgres:5432/medina_dev
     DATABASE_MAX_CONNECTIONS: "10"
@@ -39,6 +39,9 @@ x-backend: &backend
     SMTP_PORT: "1025"
     SMTP_TLS: none
     MAIL_FROM: "Medina <no-reply@medina.test>"
+    # Invitations and password resets are emailed by Keycloak, also to Mailpit. The address
+    # alone turns them on; only the worker below holds the account's secret.
+    KEYCLOAK_URL: http://keycloak:8080
     LOG_FORMAT: pretty
     # Plain text logs, so `Select-String` / `grep` can search them.
     NO_COLOR: "1"
@@ -67,10 +70,14 @@ services:
       keycloak:
         condition: service_healthy
 
-  # Runs queued background jobs (import steps and the like).
+  # Runs queued background jobs (import steps, login emails and the like).
   worker:
     <<: *backend
     command: ["medina-worker"]
+    environment:
+      <<: *backend-env
+      KEYCLOAK_CLIENT_SECRET: user_admin_dev_only
+      WEB_APP_URL: http://localhost:5173
     depends_on:
       cli:
         condition: service_completed_successfully

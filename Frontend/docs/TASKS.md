@@ -49,7 +49,7 @@ Goal: every user can sign in, land in the right branch, see only the modules the
 | F1.3 | Responsive app shell: top bar, breadcrumb, branch switcher, user menu, footer | done | Phone: compact bar, back link, branch switcher as bottom sheet. Desktop: dropdowns |
 | F1.4 | Workspace module grid, `Ctrl/⌘ K` search, filtered by permissions | done | 14 modules (Accounts & Finance and Payments hidden: out of scope). Permissions = organization + working branch |
 | F1.5 | API layer: auth header, error envelope, request ID | done | `ApiError` with field errors; 401 → session expired. Idempotency-key and `expected_version` helpers come with the first command screen (F1.6) |
-| F1.6 | User administration | todo | Needs design (Appendix A.15). API ready |
+| F1.6 | User administration | in progress | Built: users list with Resend invitation and Reset password (`/users`), employee import. To do, need design (Appendix A.15): invite one person, user detail, roles matrix. API ready |
 | F1.7 | Audit log viewer | todo | Needs design. API ready |
 | F1.8 | Organisation: branches and locations | todo | Needs design. API ready |
 | F1.9 | My tasks inbox and global search | todo | Needs design (A.1) |

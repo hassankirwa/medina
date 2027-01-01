@@ -13,6 +13,7 @@ use time::OffsetDateTime;
 use crate::context::{Actor, CommandMeta, Page, Paged};
 use crate::error::AppResult;
 use crate::ports::identity::VerifiedToken;
+use crate::ports::login_emails::LoginEmail;
 
 // ---------------------------------------------------------------------------
 // Organization structure
@@ -204,6 +205,9 @@ pub struct Member {
     pub version: i32,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
+    /// The newest invitation or password-reset email, if any was asked for.
+    #[serde(default)]
+    pub login_email: Option<LoginEmail>,
 }
 
 #[derive(Debug, Clone)]

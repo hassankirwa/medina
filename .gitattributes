@@ -3,3 +3,5 @@
 # sqlx refuses to start ("migration was previously applied but has been modified").
 # Keep SQL files LF on every platform so the checksum never depends on the OS.
 *.sql text eol=lf
+# Run by sh inside a Linux container: CRLF would break it.
+Backend/deploy/keycloak/*.sh text eol=lf

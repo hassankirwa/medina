@@ -180,7 +180,7 @@ async fn queue_step(
     let user = user_of(meta, "asking for an import step")?;
     let session = match &meta.actor {
         Actor::User { session_id, .. } => session_id.clone(),
-        Actor::OperatorCli { .. } => None,
+        Actor::OperatorCli { .. } | Actor::Service { .. } => None,
     };
     let id = ImportStepId::new();
     let row = sqlx::query(AssertSqlSafe(format!(

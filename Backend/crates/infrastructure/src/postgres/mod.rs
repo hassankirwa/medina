@@ -22,6 +22,7 @@ mod inventory;
 mod invoicing;
 pub mod jobs;
 mod list_import;
+mod login_emails;
 mod month_end;
 mod names;
 mod opening_invoices;
@@ -64,11 +65,22 @@ pub static MIGRATOR: Migrator = sqlx::migrate!("../../migrations");
 #[derive(Clone)]
 pub struct PgDirectory {
     pool: PgPool,
+    /// Whether inviting someone also emails them (Keycloak is set up for it).
+    login_emails: bool,
 }
 
 impl PgDirectory {
     pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+        Self {
+            pool,
+            login_emails: false,
+        }
+    }
+
+    /// With invitation and password-reset emails on or off; off unless asked.
+    pub fn with_login_emails(mut self, on: bool) -> Self {
+        self.login_emails = on;
+        self
     }
 
     /// Dev seed only: gives the user with `email` the display name `new` if it still has

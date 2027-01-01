@@ -158,6 +158,10 @@ typed_id!(
     PurchaseOrderEmailId
 );
 typed_id!(
+    /// One invitation or password-reset email to a member.
+    LoginEmailId
+);
+typed_id!(
     /// What arrived against one purchase order (increment 7).
     GoodsReceiptId
 );

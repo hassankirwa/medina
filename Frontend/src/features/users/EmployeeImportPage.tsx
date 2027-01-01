@@ -1,7 +1,7 @@
 //! User Administration → Import employees (/users/import?run=), working as the supplier import
 //! does: upload the employee list, read every row's check, tick the rows that give wide access
-//! or repeat a name, then invite. Someone who has access is never changed. An invitation is no
-//! login: the person signs in with a Keycloak account of the same email.
+//! or repeat a name, then invite. Someone who has access is never changed. Each
+//! invited person is emailed a link to choose a password (Users shows how that went).
 
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ErrorNotice } from "../../components/ErrorNotice";
@@ -53,7 +53,7 @@ export function EmployeeImportPage({ run }: EmployeeImportSearch) {
     <AppShell
       crumbs={[
         { label: "Workspace", to: "/workspace" },
-        { label: "User Administration", to: "/m/user-admin" },
+        { label: "User Administration", to: "/users" },
         { label: "Import employees" },
       ]}
     >
@@ -63,8 +63,12 @@ export function EmployeeImportPage({ run }: EmployeeImportSearch) {
             <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">Import employees</h1>
             <p className="mt-1 max-w-2xl text-ink-subtle">
               Invite people from a list, each with a role and a branch. Every row is checked first;
-              nobody is invited until you say so, and nobody&apos;s access is changed. To sign in,
-              each person also needs a login with the same email.
+              nobody is invited until you say so, and nobody&apos;s access is changed. Where login
+              emails are set up, each person is then emailed a link to choose their own password;{" "}
+              <Link to="/users" className="link">
+                Users
+              </Link>{" "}
+              shows whether it went out.
             </p>
           </header>
           <Upload />

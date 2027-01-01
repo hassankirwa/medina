@@ -315,8 +315,8 @@ export const modules: ModuleDef[] = [
     description: "Invite people, give roles and branch access, suspend and audit.",
     permissions: ["identity.user.read", "identity.user.manage"],
     keywords: ["users", "roles", "access", "invite", "suspend"],
-    arrivesWith: "Increment 1 (identity and access): the API is ready; screens are next",
-    planned: ["Users list", "Invite user", "User detail", "Roles and permissions"],
+    arrivesWith: "Increment 1 (identity and access)",
+    planned: ["Invite user", "User detail", "Roles and permissions"],
   },
   {
     id: "audit",
@@ -390,6 +390,7 @@ const BUILT = {
   dispatch: "/dispatch",
   quality: "/procurement/quarantine",
   settings: "/settings",
+  "user-admin": "/users",
 } as const;
 
 export function moduleLink(id: string) {

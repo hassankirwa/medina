@@ -2983,10 +2983,11 @@ export interface paths {
     get: operations["list_import_runs"];
     put?: never;
     /**
-     * Stage a file: every row kept as read, nothing parsed yet. Requires `imports.stage`. The
+     * Stage a file: every row kept as read. Requires `imports.stage`. The
      *     body is the file itself, with a header row and up to 50,000 rows. The product template
      *     may be Excel or CSV, as `file_name` says (up to 10 MiB); the other lists are UTF-8 CSV
-     *     (up to 20 MiB). The same file again returns the run it made the first time (200) and
+     *     (up to 20 MiB). The product template is also read at once, so its run is `parsed` with
+     *     its `parse_summary`. The same file again returns the run it made the first time (200) and
      *     writes nothing.
      */
     post: operations["stage"];
@@ -3085,7 +3086,9 @@ export interface paths {
      *     already has. Requires `imports.stage` and `catalogue.draft`; the drafts are the caller's.
      *     Done once per run. Answers `202` with the queued step: the worker drafts, as the caller,
      *     and the step's `draft_summary` has the counts once `done`. When the step runs it checks
-     *     the version again: a run changed meanwhile fails the step with `VERSION_CONFLICT`.
+     *     the version again: a run changed meanwhile fails the step with `VERSION_CONFLICT`. A
+     *     product template's drafts are then submitted for review by themselves, as a `submit`
+     *     step.
      */
     post: operations["draft"];
     delete?: never;
@@ -3104,8 +3107,8 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Parse a staged or parsed run with the dosage-form mappings approved now. Requires
-     *     `imports.stage`. A run can be parsed again until drafts are made from it.
+     * Parse a staged or parsed run with the dosage-form mappings approved now; a product
+     *     template's own forms need none. Requires `imports.stage`. A run can be parsed again until drafts are made from it.
      */
     post: operations["parse"];
     delete?: never;
@@ -3191,7 +3194,8 @@ export interface paths {
      * @description `link` (product template only) adds each approved stock item to the supplier its row
      *     names, preferred unless another supplier is; its result is in `link_summary`, with the
      *     rows it could not link in `not_linked`. It may be asked for again: links already there
-     *     are left alone.
+     *     are left alone. It follows an approval by itself when whoever made the drafts, or else
+     *     the approver, may link suppliers.
      */
     post: operations["batch"];
     delete?: never;
@@ -5564,7 +5568,8 @@ export interface paths {
     put?: never;
     /**
      * Invite a user by email with roles and branch scope. They gain access at their first
-     *     Keycloak sign-in with that verified email. Requires `identity.user.manage`.
+     *     Keycloak sign-in with that verified email. Where login emails are set up, they are emailed a
+     *     link to choose a password. Requires `identity.user.manage`.
      */
     post: operations["invite"];
     delete?: never;
@@ -5603,6 +5608,27 @@ export interface paths {
      */
     put: operations["set_access"];
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/users/{user_id}/login-email": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Email a member a link to choose their own password: the invitation again if they have not
+     *     signed in yet, otherwise a password reset. Sent in the background; `login_email` on the
+     *     member says how it went. Requires `identity.user.manage`.
+     */
+    post: operations["send_login_email"];
     delete?: never;
     options?: never;
     head?: never;
@@ -10217,6 +10243,21 @@ export interface components {
     };
     /** @enum {string} */
     LocationTypeDto: "warehouse" | "store" | "bin" | "transit" | "dispatch";
+    /** @description An email with a link to choose a password. The link itself is never kept or returned. */
+    LoginEmailDto: {
+      /** @description Why it failed. */
+      error?: string | null;
+      /** Format: date-time */
+      finished_at?: string | null;
+      purpose: components["schemas"]["LoginEmailPurposeDto"];
+      /** Format: date-time */
+      requested_at: string;
+      status: components["schemas"]["LoginEmailStatusDto"];
+    };
+    /** @enum {string} */
+    LoginEmailPurposeDto: "invitation" | "password_reset";
+    /** @enum {string} */
+    LoginEmailStatusDto: "pending" | "sent" | "failed";
     ManualAdjustmentDto: {
       /** Format: uuid */
       branch_id: string;
@@ -10401,6 +10442,7 @@ export interface components {
       email: string;
       /** @description Has signed in through Keycloak at least once. */
       linked: boolean;
+      login_email?: components["schemas"]["LoginEmailDto"] | null;
       membership_status: components["schemas"]["MembershipStatusDto"];
       roles: string[];
       /** Format: uuid */
@@ -10414,6 +10456,8 @@ export interface components {
     };
     MemberPage: {
       items: components["schemas"]["MemberDto"][];
+      /** @description Whether Medina can email invitations and password resets here. */
+      login_emails_enabled: boolean;
       /**
        * Format: uuid
        * @description Pass as `after` to fetch the next page; null on the last page.
@@ -32210,6 +32254,54 @@ export interface operations {
         };
       };
       422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  send_login_email: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        user_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MemberDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description INVALID_STATE (suspended, disabled, or an email is already on its way) or LOGIN_EMAIL_NOT_SET_UP */
+      409: {
         headers: {
           [name: string]: unknown;
         };

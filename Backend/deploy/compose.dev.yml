@@ -42,6 +42,26 @@ services:
       interval: 5s
       timeout: 5s
       retries: 40
+
+  # Once per start: lets Medina create logins and email set-password links (the worker's
+  # KEYCLOAK_* settings), with Keycloak's own email going to Mailpit. Safe to repeat.
+  keycloak-setup:
+    image: quay.io/keycloak/keycloak:26.8.0
+    entrypoint: ["sh", "/setup-login-emails.sh"]
+    environment:
+      KEYCLOAK_URL: http://keycloak:8080
+      KEYCLOAK_ADMIN_PASSWORD: admin_dev_only
+      KEYCLOAK_CLIENT_SECRET: user_admin_dev_only
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+      SMTP_STARTTLS: "false"
+      SMTP_FROM: no-reply@medina.test
+    volumes:
+      - ./keycloak/setup-login-emails.sh:/setup-login-emails.sh:ro
+    depends_on:
+      keycloak:
+        condition: service_healthy
+
   # Catches every email Medina sends (purchase orders with their PDF); nothing leaves the
   # machine. SMTP on localhost:1025, web UI and API on http://localhost:8025 (set
   # MAILPIT_SMTP_PORT / MAILPIT_UI_PORT when another Mailpit already uses them).

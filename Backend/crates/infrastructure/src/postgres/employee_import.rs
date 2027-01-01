@@ -134,8 +134,14 @@ impl EmployeeImportStore for PgDirectory {
                 EmployeeApplyAction::Invite(invite) => match since.reason(invite) {
                     Some(reason) => EmployeeRowOutcome::Skipped { reason },
                     None => {
-                        let user_id =
-                            insert_invitation(&mut tx, meta, invite, Some(id.as_uuid())).await?;
+                        let user_id = insert_invitation(
+                            &mut tx,
+                            meta,
+                            invite,
+                            Some(id.as_uuid()),
+                            self.login_emails,
+                        )
+                        .await?;
                         created += 1;
                         EmployeeRowOutcome::Created { user_id }
                     }

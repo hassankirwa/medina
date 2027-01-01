@@ -39,7 +39,7 @@ pub(crate) fn user(meta: &CommandMeta) -> AppResult<UserId> {
 fn session(meta: &CommandMeta) -> Option<&str> {
     match &meta.actor {
         Actor::User { session_id, .. } => session_id.as_deref(),
-        Actor::OperatorCli { .. } => None,
+        Actor::OperatorCli { .. } | Actor::Service { .. } => None,
     }
 }
 

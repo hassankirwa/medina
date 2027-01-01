@@ -65,7 +65,7 @@ These copy how the customer import already works.
 - Rows giving Director, Finance officer or System administrator are listed separately, and the person must tick them. One wrong cell must not hand out full access.
 - Any row with "All branches", and a name already in the system or earlier in the file, needs a tick too.
 - Branches are matched by name, never by code.
-- **Loading does not create a login.** It creates the invitation. Each person still needs a Keycloak account with the same, verified email. For the first trainees these can be made by hand; Hassan should say how it is done on UAT.
+- **Loading emails each person a link (added 2027-01-01).** It creates the invitation, then the worker creates their Keycloak login if they have none and has Keycloak email them a link to choose a password. The Users screen shows who was emailed and has **Resend invitation** and **Reset password**. Only where the server is set up for it (`runbooks/local-development.md`, "Login emails on a server"); elsewhere each person still needs a Keycloak account made by hand.
 
 ## 6. Products (large change)
 

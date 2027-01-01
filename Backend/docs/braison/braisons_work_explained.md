@@ -829,7 +829,7 @@ People were added to Medina one invitation at a time. Braison added an import th
   > **Code:** the same file, and `insert_invitation` in `crates/infrastructure/src/postgres/identity.rs`, which the single invitation uses too. **Tests:** the same test lists a current member with a bigger role and checks they are left out.
 - **All or nothing:** the whole file is one database transaction, and only people who may invite users can check or load a file.
   > **Code:** `crates/infrastructure/src/postgres/employee_import.rs`. Saving, listing and finishing an import is shared with suppliers in `list_import.rs`. **Tests:** the other tests in `tests/e2e/tests/employee_import.rs` cover a failure part way, two files at once, every role in the template, and the wrong role or organization.
-- **An invitation is not a login:** each person still needs a Keycloak account with the same email. The page says so.
+- **Each person gets an email:** where login emails are set up, everyone invited is emailed a link to choose a password (Part 19). Elsewhere someone must still make each person's Keycloak account by hand.
   > **Code:** `Frontend/src/features/users/EmployeeImportPage.tsx`, opened from User Administration, with a filter for people joining the January training. **Tests:** `employeeImport.test.tsx` and the browser test `employees-import.spec.ts`.
 
 # Part 18: Importing products from a file
@@ -857,6 +857,25 @@ This is the last of the four files. Medina's product list could be loaded before
 - **A long list loads too:** a trial with 5,000 made-up items failed, because every new record held its own lock in the database until the end and the database ran out. Now the import checks for duplicates once, at the end, under a single lock.
   > **Code:** `flag_drafted` in `crates/infrastructure/src/postgres/catalogue.rs`. **Tests:** `drafting_takes_one_lock_and_waits_for_other_writers`.
 - **Prices wait:** selling prices, buying prices and VAT stay with the file. A price needs a cost to be checked against, and costs come with the opening stock.
+
+# Part 19: Emailing people a link to sign in
+
+## The big picture
+
+Inviting someone used to be half the job: someone else then had to make their login in Keycloak (the sign-in server) and pass on a password by hand. Now Medina does both. It creates the login with no password in it, and Keycloak emails the person a link to choose their own. A new Users screen shows who has signed in and how each email went, with a button to send another.
+
+- **Nobody else ever knows the password:** it is typed by the person, into Keycloak. Medina never sees it, stores it, shows it or emails it. An administrator who presses "Reset password" only causes an email to that person's own address.
+  > **Code:** `send_link` in `crates/infrastructure/src/keycloak.rs`. **Tests:** `someone_who_signs_in_gets_a_reset_for_their_own_login` also checks that nothing goes to an address Medina does not show.
+- **A failed email undoes nothing:** the invitation is saved first and the email is sent in the background, with five tries. If it still fails, the Users screen says why and the button sends a new one.
+  > **Code:** `crates/application/src/login_emails.rs`, `crates/infrastructure/src/postgres/login_emails.rs`. **Tests:** `a_failed_email_is_retried_then_shown_and_can_be_sent_again`.
+- **Opening the link proves the email is theirs:** Medina gives an invitation only to a login whose email is proven. The invitation link does that and sets the password in one go. It works for three days; a reset link works for one.
+  > **Tests:** `an_invited_person_is_emailed_a_link_and_signs_in`.
+- **A small key, kept in one place:** Medina's own Keycloak account can manage people and nothing else. Its secret is given only to the background worker and is not in the shared realm file.
+  > **Code:** `deploy/keycloak/setup-login-emails.sh`.
+- **Off until it is set up:** a server without the settings invites people as before, emails nobody, and says so on the Users screen.
+  > **Tests:** `an_import_emails_everyone_it_invites_only_where_it_is_set_up`.
+- **The screen:** no design exists for it, so it follows the customer list. Inviting one person, changing a role and suspending still have no screen.
+  > **Code:** `Frontend/src/features/users/UsersPage.tsx`. **Tests:** `users.test.tsx`.
 
 # Key concepts
 

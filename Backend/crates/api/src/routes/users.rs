@@ -5,6 +5,8 @@ use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use medina_application::context::Page;
 use medina_application::identity::members::{self, AccessInput};
+use medina_application::login_emails;
+use medina_application::ports::login_emails::LoginEmailStore;
 use medina_application::ports::store::MembershipStatus;
 use medina_domain::shared::ids::{BranchId, UserId};
 use serde::{Deserialize, Serialize};
@@ -55,6 +57,7 @@ pub async fn list(
         .map_err(|e| ctx.err(e))?;
     Ok(Json(MemberPage {
         items: result.items.into_iter().map(Into::into).collect(),
+        login_emails_enabled: state.directory.login_emails_enabled(),
         next_cursor: result.next_cursor,
     }))
 }
@@ -90,7 +93,8 @@ pub struct InviteUserRequest {
 }
 
 /// Invite a user by email with roles and branch scope. They gain access at their first
-/// Keycloak sign-in with that verified email. Requires `identity.user.manage`.
+/// Keycloak sign-in with that verified email. Where login emails are set up, they are emailed a
+/// link to choose a password. Requires `identity.user.manage`.
 #[utoipa::path(post, path = "/api/v1/users", tag = "users", security(("bearer" = [])),
     params(("Idempotency-Key" = String, Header)),
     request_body = InviteUserRequest,
@@ -276,6 +280,37 @@ pub async fn reactivate(
         MembershipStatus::Active,
     )
     .await
+}
+
+/// Email a member a link to choose their own password: the invitation again if they have not
+/// signed in yet, otherwise a password reset. Sent in the background; `login_email` on the
+/// member says how it went. Requires `identity.user.manage`.
+#[utoipa::path(post, path = "/api/v1/users/{user_id}/login-email", operation_id = "send_login_email", tag = "users", security(("bearer" = [])),
+    params(("user_id" = Uuid, Path), ("Idempotency-Key" = String, Header)),
+    responses(
+        (status = 202, body = MemberDto),
+        (status = 403, body = ErrorBody),
+        (status = 404, body = ErrorBody),
+        (status = 409, body = ErrorBody, description = "INVALID_STATE (suspended, disabled, or an email is already on its way) or LOGIN_EMAIL_NOT_SET_UP"),
+    ))]
+pub async fn send_login_email(
+    State(state): State<AppState>,
+    ctx: RequestContext,
+    Auth(p): Auth,
+    headers: HeaderMap,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<(StatusCode, Json<MemberDto>), ApiError> {
+    let key = idempotency_key(&headers, &ctx, "users.login_email", &id.to_string(), &())?;
+    let member = login_emails::request(
+        &state.directory,
+        &p,
+        ctx.request_id.clone(),
+        key,
+        UserId::from_uuid(id),
+    )
+    .await
+    .map_err(|e| ctx.err(e))?;
+    Ok((StatusCode::ACCEPTED, Json(member.into())))
 }
 
 #[derive(Debug, Default, Deserialize, Serialize, ToSchema)]

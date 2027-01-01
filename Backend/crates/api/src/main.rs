@@ -1,7 +1,7 @@
 use anyhow::Context;
 use medina_api::{AppState, router};
 use medina_infrastructure::config::{
-    ApiConfig, AppEnv, AuthConfig, DatabaseConfig, LogConfig, MailConfig,
+    ApiConfig, AppEnv, AuthConfig, DatabaseConfig, LogConfig, MailConfig, login_emails_enabled,
 };
 use medina_infrastructure::oidc::JwtVerifier;
 use medina_infrastructure::postgres::{self, PgDirectory, readiness::PgReadiness};
@@ -30,11 +30,13 @@ async fn main() -> anyhow::Result<()> {
         }
         None => tracing::info!("email disabled: SMTP_HOST is not set"),
     }
+    let login_emails = login_emails_enabled();
+    tracing::info!(login_emails, "invitation and password-reset emails");
     let app = router(
         AppState {
             readiness: PgReadiness::new(pool.clone()),
             verifier,
-            directory: PgDirectory::new(pool.clone()),
+            directory: PgDirectory::new(pool.clone()).with_login_emails(login_emails),
             mailer,
         },
         api.request_timeout,
